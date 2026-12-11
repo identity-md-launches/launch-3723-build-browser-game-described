@@ -75,3 +75,46 @@ export function owlFaces(pos: V3, heading: number, flap: number, diving: boolean
   }
   return out;
 }
+
+/** A small bat: a dark body and two jagged wings that beat fast. */
+export function batFaces(pos: V3, heading: number, flap: number, hunting: boolean): Face[] {
+  const out: Face[] = [];
+  const o = pos;
+  out.push(...localBox(0, 0, 0, 0.22, 0.24, 0.32, PALETTE.bat, heading, o));
+  out.push(...localBox(0, 0.16, 0.16, 0.18, 0.16, 0.16, PALETTE.bat, heading, o));
+  for (const side of [-1, 1]) {
+    out.push(...localBox(side * 0.05, 0.2, 0.25, 0.04, 0.04, 0.02, hunting ? PALETTE.apple : PALETTE.owlEye, heading, o, { emissive: true }));
+    const ear0 = placeY(v3(side * 0.09, 0.24, 0.16), heading, o);
+    const ear1 = placeY(v3(side * 0.02, 0.24, 0.16), heading, o);
+    const earT = placeY(v3(side * 0.08, 0.38, 0.14), heading, o);
+    out.push(face([ear0, ear1, earT], PALETTE.bat, o, { twoSided: true }));
+    const beat = Math.sin(flap) * 0.8;
+    const root0 = placeY(v3(side * 0.1, 0.04, 0.12), heading, o);
+    const root1 = placeY(v3(side * 0.1, 0.02, -0.14), heading, o);
+    const tip = placeY(v3(side * 0.75, 0.1 + beat * 0.55, 0.05), heading, o);
+    const mid = placeY(v3(side * 0.55, beat * 0.35 - 0.05, -0.2), heading, o);
+    const back = placeY(v3(side * 0.3, beat * 0.2 - 0.02, -0.16), heading, o);
+    out.push(face([root0, tip, mid, back, root1], PALETTE.batWing, o, { twoSided: true }));
+  }
+  return out;
+}
+
+/** The wooden gate across a ramp foot. `open` 0..1 sinks it into the ground. */
+export function gateFaces(x0: number, x1: number, y: number, z: number, open: number): Face[] {
+  if (open >= 1) return [];
+  const out: Face[] = [];
+  const sink = open * 1.3;
+  const top = y + 1.25 - sink;
+  const c = v3((x0 + x1) / 2, y + 0.5, z);
+  for (const [a, b] of [[y + 0.25, y + 0.45], [y + 0.85, y + 1.05]]) {
+    const hi = b - sink;
+    const lo = Math.max(y, a - sink);
+    if (hi <= lo + 0.01) continue;
+    out.push(...localBox(0, (lo + hi) / 2, 0, x1 - x0, hi - lo, 0.12, PALETTE.gate, 0, v3(c.x, 0, z)));
+  }
+  for (let px = x0 + 0.15; px <= x1 - 0.1; px += (x1 - x0 - 0.3) / 4) {
+    if (top <= y) break;
+    out.push(...localBox(px - c.x, y + (top - y) / 2, 0, 0.14, top - y, 0.14, PALETTE.wood, 0, v3(c.x, 0, z)));
+  }
+  return out;
+}

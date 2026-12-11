@@ -46,7 +46,7 @@ interface Item {
 }
 
 const VIEW_DIST = 78;
-const GLOW_POOL = 90;
+const GLOW_POOL = 150;
 const MIST_COUNT = 16;
 
 export function makeTextures(scene: Phaser.Scene): void {

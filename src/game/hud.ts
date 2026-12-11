@@ -1,29 +1,43 @@
-// The heads-up display: fireflies, terrace, time to dawn, lantern strength,
-// moonlight exposure, a pause button, and short messages.
+// The heads-up display: the objective, fireflies, terrace, time to dawn, lantern strikes,
+// sprint and hood meters, moonlight exposure and threats, a pause button, and short messages.
 import Phaser from 'phaser';
-import { GOAL_FIREFLIES, MAX_STRIKES, UI, VIEW_H, VIEW_W } from './config';
+import { UI, VIEW_H, VIEW_W } from './config';
 import { PAUSE_BUTTON } from './controls';
 import type { Run } from './run';
 import { formatTime, textStyle } from './ui';
+
+const TOAST_Y = 300;
+const BOTTOM_Y = VIEW_H - 196;
+const BAR_X = 150;
+const BAR_W = 218;
 
 export class Hud {
   private g: Phaser.GameObjects.Graphics;
   private fireflies: Phaser.GameObjects.Text;
   private terrace: Phaser.GameObjects.Text;
   private dawn: Phaser.GameObjects.Text;
+  private objective: Phaser.GameObjects.Text;
+  private sprint: Phaser.GameObjects.Text;
+  private hood: Phaser.GameObjects.Text;
   private light: Phaser.GameObjects.Text;
   private toast: Phaser.GameObjects.Text;
   private toastTime = 0;
   private flash: Phaser.GameObjects.Rectangle;
+  private lastCount = 0;
+  private bump = 0;
 
   constructor(scene: Phaser.Scene) {
     this.g = scene.add.graphics().setDepth(30);
     this.fireflies = scene.add.text(40, 38, '', textStyle('title', UI.warm)).setDepth(31);
     this.terrace = scene.add.text(40, 84, '', textStyle('small', UI.text)).setDepth(31);
+    scene.add.text(40, 110, 'Lantern', textStyle('small', UI.muted)).setDepth(31);
     this.dawn = scene.add.text(VIEW_W - 122, 34, '', textStyle('title', UI.text)).setOrigin(1, 0).setDepth(31);
-    this.light = scene.add.text(40, VIEW_H - 102, '', textStyle('small', UI.text)).setDepth(31);
+    this.objective = scene.add.text(VIEW_W / 2, 204, '', textStyle('body', UI.text)).setOrigin(0.5).setDepth(31);
+    this.sprint = scene.add.text(40, BOTTOM_Y + 12, 'Sprint', textStyle('small', UI.text)).setDepth(31);
+    this.hood = scene.add.text(40, BOTTOM_Y + 48, 'Hood', textStyle('small', UI.text)).setDepth(31);
+    this.light = scene.add.text(40, BOTTOM_Y + 88, '', textStyle('small', UI.text)).setDepth(31);
     this.toast = scene.add
-      .text(VIEW_W / 2, 250, '', { ...textStyle('body', UI.text), align: 'center', wordWrap: { width: 560 } })
+      .text(VIEW_W / 2, TOAST_Y, '', { ...textStyle('body', UI.text), align: 'center', wordWrap: { width: 560 } })
       .setOrigin(0.5)
       .setDepth(32)
       .setAlpha(0);
@@ -44,12 +58,23 @@ export class Hud {
     g.fillGradientStyle(0x3a4a8a, 0xf0a070, 0x3a4a8a, 0xf0a070, 1);
     g.fillRect(0, 0, VIEW_W * run.dawn, 8);
 
-    // top-left panel
+    // top-left panel: fireflies, terrace, lantern strikes left
+    if (run.count !== this.lastCount) {
+      this.bump = run.count > this.lastCount ? 0.35 : -0.35;
+      this.lastCount = run.count;
+    }
+    this.bump = this.bump > 0 ? Math.max(0, this.bump - dt) : Math.min(0, this.bump + dt);
     g.fillStyle(UI.panel, 0.62);
-    g.fillRoundedRect(24, 24, 300, 104, 16);
-    this.fireflies.setText(`Fireflies ${run.count} / ${GOAL_FIREFLIES}`);
-    this.fireflies.setColor(run.count >= GOAL_FIREFLIES ? '#ffe08a' : UI.warm);
+    g.fillRoundedRect(24, 24, 300, 140, 16);
+    this.fireflies.setText(`Fireflies ${run.count} / ${run.goal}`);
+    this.fireflies.setColor(this.bump < 0 ? UI.danger : run.count >= run.goal ? '#ffe08a' : UI.warm);
+    this.fireflies.setScale(1 + Math.abs(this.bump) * 0.35);
     this.terrace.setText(`Terrace ${run.terrace + 1} of 3`);
+    for (let i = 0; i < run.maxStrikes; i++) {
+      const lit = i < run.maxStrikes - run.strikes;
+      g.fillStyle(lit ? 0xffc46b : 0x4a4f63, 1);
+      g.fillCircle(150 + i * 34, 126, 11);
+    }
 
     // top-right: time to dawn and pause
     g.fillStyle(UI.panel, 0.62);
@@ -63,29 +88,49 @@ export class Hud {
     g.fillRect(b.x + 19, b.y + 16, 6, 24);
     g.fillRect(b.x + 31, b.y + 16, 6, 24);
 
-    // bottom-left: lantern strength and moonlight exposure
+    // the objective, always on screen
+    this.objective.setText(run.objective);
+    const ow = Math.min(VIEW_W - 48, this.objective.width + 40);
+    g.fillStyle(UI.panel, 0.7);
+    g.fillRoundedRect(VIEW_W / 2 - ow / 2, 180, ow, 48, 14);
+    g.fillStyle(UI.accent, 1);
+    g.fillRoundedRect(VIEW_W / 2 - ow / 2, 180, 6, 48, { tl: 14, bl: 14, tr: 0, br: 0 });
+
+    // bottom-left: sprint, hood, moonlight exposure and threats
     g.fillStyle(UI.panel, 0.62);
-    g.fillRoundedRect(24, VIEW_H - 150, 420, 122, 16);
-    for (let i = 0; i < MAX_STRIKES; i++) {
-      const lit = i < MAX_STRIKES - run.strikes;
-      g.fillStyle(lit ? 0xffc46b : 0x4a4f63, 1);
-      g.fillCircle(54 + i * 36, VIEW_H - 122, 12);
-    }
+    g.fillRoundedRect(24, BOTTOM_Y, 360, 168, 16);
+    this.bar(BOTTOM_Y + 20, run.fox.stamina, run.fox.sprinting ? 0xffe08a : 0xffc46b);
+    this.hood.setText(run.hooded ? 'Hooded' : 'Hood');
+    this.hood.setColor(run.hooded ? UI.cool : UI.text);
+    this.bar(BOTTOM_Y + 56, run.hoodMeter, run.hooded ? 0xd6e4ff : 0xa9c6ff);
+
+    const diving = run.owls.some((o) => o.state === 'dive');
+    const chased = run.bats.some((bt) => bt.state === 'chase');
     const exposed = !run.inShadow;
     const danger = run.exposure > 0.6;
-    this.light.setText(run.elapsed < 2.5 ? 'The owls are waking' : exposed ? 'Moonlight: owls see you' : 'Shadow: hidden');
-    this.light.setColor(exposed ? (danger ? UI.danger : UI.warm) : UI.cool);
+    let line = 'Shadow: hidden';
+    let color = UI.cool;
+    if (run.elapsed < 2.5) {
+      line = 'The owls are waking';
+      color = UI.text;
+    } else if (diving) {
+      line = exposed ? 'Owl diving: find shadow!' : 'Owl diving: stay hidden';
+      color = UI.danger;
+    } else if (chased) {
+      line = run.hoodKey === 'Space' ? 'Bat chasing: press Space' : 'Bat chasing: tap Hood';
+      color = UI.danger;
+    } else if (exposed) {
+      line = run.hooded ? 'Hooded in moonlight' : 'Moonlight: owls see you';
+      color = danger ? UI.danger : UI.warm;
+    }
+    this.light.setText(line);
+    this.light.setColor(color);
     g.fillStyle(0x000000, 0.5);
-    g.fillRoundedRect(40, VIEW_H - 58, 388, 14, 7);
+    g.fillRoundedRect(40, BOTTOM_Y + 130, 328, 14, 7);
     if (run.exposure > 0.01) {
       g.fillStyle(danger ? 0xff6a5a : 0xffc46b, 1);
-      g.fillRoundedRect(40, VIEW_H - 58, Math.max(14, 388 * run.exposure), 14, 7);
+      g.fillRoundedRect(40, BOTTOM_Y + 130, Math.max(14, 328 * run.exposure), 14, 7);
     }
-    // sprint stamina, small, beside the pips
-    g.fillStyle(0x000000, 0.5);
-    g.fillRoundedRect(180, VIEW_H - 128, 248, 12, 6);
-    g.fillStyle(run.fox.sprinting ? 0xffe08a : 0xa9c6ff, 1);
-    g.fillRoundedRect(180, VIEW_H - 128, Math.max(12, 248 * run.fox.stamina), 12, 6);
 
     // messages fade out
     this.toastTime = Math.max(0, this.toastTime - dt);
@@ -93,9 +138,20 @@ export class Hud {
     this.toast.setAlpha(a);
     if (a > 0) {
       const w = Math.min(600, this.toast.width + 48);
-      g.fillStyle(UI.panel, 0.7 * a);
-      g.fillRoundedRect(VIEW_W / 2 - w / 2, 250 - this.toast.height / 2 - 14, w, this.toast.height + 28, 16);
+      g.fillStyle(UI.panel, 0.75 * a);
+      g.fillRoundedRect(VIEW_W / 2 - w / 2, TOAST_Y - this.toast.height / 2 - 14, w, this.toast.height + 28, 16);
     }
-    this.flash.setFillStyle(0xff4a3a, run.flash * 0.5);
+    // a strike flashes red, a theft amber, a lit lamp warm gold
+    if (run.flash > 0) this.flash.setFillStyle(0xff4a3a, run.flash * 0.5);
+    else if (run.stealFlash > 0) this.flash.setFillStyle(0xffa030, run.stealFlash * 0.4);
+    else this.flash.setFillStyle(0xffd28a, run.lampFlash * 0.22);
+  }
+
+  private bar(y: number, value: number, color: number): void {
+    const g = this.g;
+    g.fillStyle(0x000000, 0.5);
+    g.fillRoundedRect(BAR_X, y, BAR_W, 12, 6);
+    g.fillStyle(color, 1);
+    g.fillRoundedRect(BAR_X, y, Math.max(12, BAR_W * value), 12, 6);
   }
 }

@@ -73,6 +73,16 @@ export const GREENHOUSE = { x: 0, z0: 160, z1: 171, halfW: 5.5, y: 8 };
 /** Stand here, in front of the greenhouse door, to win. */
 export const DOOR = v3(0, 8, 158.6);
 export const WATER_TOWER = v3(7, 4, 82);
+/** A lamp post beside the foot of each ramp. Lighting it opens the gate across the ramp. */
+export const LAMPS: V3[] = RAMPS.map((r) => v3(r.x + r.halfW + 0.8, r.y0, r.z0 - 0.7));
+/** Stand within this distance of the ramp foot to light the lamp. */
+export const LAMP_REACH = 3.6;
+
+/** True when (x, z) is on the slope of ramp i or just above its gate. */
+export function onRamp(i: number, x: number, z: number): boolean {
+  const r = RAMPS[i];
+  return Math.abs(x - r.x) <= r.halfW + 0.2 && z >= r.z0 - 0.3 && z <= r.z1;
+}
 
 export function heightAt(x: number, z: number): number {
   for (const r of RAMPS) {
@@ -94,6 +104,11 @@ export class World {
   shadows: Shadow[] = [];
   /** Candidate firefly homes per terrace: open and shaded ground alike. */
   fireflyHomes: V3[][] = [[], [], []];
+  /** Golden firefly homes per terrace: well out in open moonlight. */
+  goldenHomes: V3[][] = [[], [], []];
+  /** Tree tops where bats hang, per terrace, spread along the terrace. */
+  batRoosts: V3[][] = [[], [], []];
+  private treeTops: V3[][] = [[], [], []];
   private circles: Circle[] = [];
   private segments: Segment[] = [];
   private rng = makeRng(20261211);
@@ -105,7 +120,57 @@ export class World {
     this.buildStoneWalls();
     this.buildWaterTower();
     this.buildGreenhouse();
+    this.buildLamps();
     this.buildFireflyHomes();
+    this.buildGoldenHomes();
+    this.buildRoosts();
+  }
+
+  private buildLamps(): void {
+    for (const p of LAMPS) {
+      const faces: Face[] = [];
+      faces.push(...prism(p.x, p.z, p.y, p.y + 2.6, 0.09, 4, PALETTE.stoneDark));
+      faces.push(...box(v3(p.x - 0.28, p.y + 2.6, p.z - 0.28), v3(p.x + 0.28, p.y + 2.66, p.z + 0.28), PALETTE.brass));
+      faces.push(...cone(p.x, p.z, p.y + 3.2, p.y + 3.5, 0.34, 4, PALETTE.brass));
+      this.addProp(faces, v3(p.x, p.y + 1.6, p.z), 3);
+      this.circles.push({ x: p.x, z: p.z, r: 0.2 });
+    }
+  }
+
+  private buildGoldenHomes(): void {
+    for (const t of TERRACES) {
+      let tries = 0;
+      const list = this.goldenHomes[t.index];
+      while (list.length < 2 && tries < 800) {
+        tries++;
+        const x = (this.rng() * 2 - 1) * (HALF_WIDTH - 5);
+        const z = t.z0 + 8 + this.rng() * (t.z1 - t.z0 - 16);
+        if (t.index === 0 && z < 16) continue;
+        if (this.blocked(x, z, 1.5) || Math.abs(heightAt(x, z) - t.y) > 0.01) continue;
+        // out in the open: no shade within 3.5 m all around
+        let open = !this.inShadow(x, z, t.index);
+        for (let a = 0; a < 8 && open; a++) {
+          const ang = (a / 8) * Math.PI * 2;
+          if (this.inShadow(x + Math.cos(ang) * 3.5, z + Math.sin(ang) * 3.5, t.index)) open = false;
+        }
+        if (!open) continue;
+        if (list.some((o) => Math.hypot(o.x - x, o.z - z) < 18)) continue;
+        list.push(v3(x, t.y + 1.2, z));
+      }
+    }
+  }
+
+  private buildRoosts(): void {
+    for (let t = 0; t < 3; t++) {
+      const tops = this.treeTops[t].filter((p) => (t > 0 || p.z > 18) && Math.abs(p.x) < 24).sort((a, b) => a.z - b.z);
+      const want = 4;
+      for (let i = 0; i < want && tops.length > 0; i++) {
+        // spread along the terrace, alternating sides
+        const k = Math.min(tops.length - 1, Math.floor(((i + 0.5) / want) * tops.length));
+        this.batRoosts[t].push(tops[k]);
+      }
+      if (this.batRoosts[t].length === 0) this.batRoosts[t].push(v3(0, TERRACES[t].y + 4, (TERRACES[t].z0 + TERRACES[t].z1) / 2));
+    }
   }
 
   private buildGround(): void {
@@ -242,7 +307,7 @@ export class World {
   private freeSpot(x: number, z: number, terrace: number): boolean {
     if (terrace === 0 && Math.abs(x - START.x) < 9 && z < 14) return false;
     for (const r of RAMPS) {
-      if (Math.abs(x - r.x) < r.halfW + 2.5 && z > r.z0 - 4 && z < r.z1 + 4) return false;
+      if (Math.abs(x - r.x) < r.halfW + 3.5 && z > r.z0 - 5 && z < r.z1 + 4) return false;
     }
     if (terrace === 1 && Math.hypot(x - WATER_TOWER.x, z - WATER_TOWER.z) < 6) return false;
     if (terrace === 2 && Math.abs(x) < GREENHOUSE.halfW + 4 && z > GREENHOUSE.z0 - 7) return false;
@@ -261,6 +326,7 @@ export class World {
     const apples = 3 + Math.floor(this.rng() * 3);
     for (let i = 0; i < apples; i++) faces.push(apple(top, r, this.rng() * Math.PI * 2, (this.rng() - 0.5) * 0.6));
     this.addProp(faces, top, r + 2);
+    this.treeTops[terrace].push(v3(top.x, top.y + r * 0.3, top.z));
     this.circles.push({ x, z, r: 0.3 * size });
     const capH0 = (trunkH - 0.2) * SHADOW_LEN;
     const capH1 = (trunkH + r * 0.8) * SHADOW_LEN;
@@ -390,10 +456,12 @@ export class World {
     this.segments.push({ ax: x0, az: g.z0, bx: x1, bz: g.z0, r: 0.2 });
     this.segments.push({ ax: x0, az: g.z0, bx: x0, bz: g.z1, r: 0.2 });
     this.segments.push({ ax: x1, az: g.z0, bx: x1, bz: g.z1, r: 0.2 });
+    // the glasshouse throws a pale shadow downhill, over its door: the last refuge
+    this.wallShadow(2, x0, g.z0, x1, g.z0, wallH);
   }
 
   private buildFireflyHomes(): void {
-    const counts = [18, 16, 14];
+    const counts = [20, 18, 18];
     for (const t of TERRACES) {
       let made = 0;
       let tries = 0;

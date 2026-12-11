@@ -30,25 +30,43 @@ export class GameOverScene extends Phaser.Scene {
       ? `You lit it with ${formatTime(data.timeLeft ?? 0)} of night to spare.`
       : data.reason === 'dawn'
         ? 'The sun rose before the fox reached the top.'
-        : 'Three owl strikes scattered the light.';
-    addText(this, VIEW_W / 2, 290, won ? 'You made it' : 'Run over', 'body', won ? UI.warm : UI.danger);
+        : `${data.maxStrikes ?? 3} owl strikes scattered the light.`;
+    addText(this, VIEW_W / 2, 290, `${won ? 'You made it' : 'Run over'} · ${data.difficulty ?? 'Standard'}`, 'body', won ? UI.warm : UI.danger);
     addText(this, VIEW_W / 2, 350, headline, 'headline', '#ffe3b0');
     addText(this, VIEW_W / 2, 412, line, 'body', UI.text);
     addText(this, VIEW_W / 2, 500, `Score ${this.score.toLocaleString('en-US')}`, 'headline', UI.warm);
-    addText(this, VIEW_W / 2, 572, `Fireflies in the lantern: ${data.fireflies ?? 0}`, 'body', UI.text);
-    addText(this, VIEW_W / 2, 614, `Highest terrace: ${(data.terrace ?? 0) + 1} of 3`, 'body', UI.text);
-    addText(this, VIEW_W / 2, 656, `Owl strikes: ${data.strikes ?? 0}`, 'body', UI.text);
-    addText(this, VIEW_W / 2, 730, won ? 'Can you get there with more night left?' : 'Tip: keep to tree and wall shadows.', 'small', UI.muted);
+    addText(this, VIEW_W / 2, 562, `Fireflies in the lantern: ${data.fireflies ?? 0} (caught ${data.caught ?? 0})`, 'body', UI.text);
+    addText(this, VIEW_W / 2, 602, `Highest terrace: ${(data.terrace ?? 0) + 1} of 3 · lamps lit: ${data.lamps ?? 0}`, 'body', UI.text);
+    addText(this, VIEW_W / 2, 642, `Owl strikes: ${data.strikes ?? 0} · bat thefts: ${data.steals ?? 0}`, 'body', UI.text);
+    addText(this, VIEW_W / 2, 682, `Golden fireflies: ${data.golden ?? 0}`, 'body', UI.text);
+    const tip = won
+      ? 'Can you get there with more night left?'
+      : data.reason === 'dawn'
+        ? 'Tip: golden fireflies count three. Sprint between shadows.'
+        : (data.steals ?? 0) > 2
+          ? 'Tip: hood the lantern when a bat gives chase.'
+          : 'Tip: keep to tree and wall shadows.';
+    addText(this, VIEW_W / 2, 750, tip, 'small', UI.muted);
 
-    addButton(this, VIEW_W / 2, 880, 340, 'Play again', true, () => this.again());
-    addText(this, VIEW_W / 2, 962, 'Press any key or tap to play again', 'small', UI.muted);
+    addButton(this, VIEW_W / 2, 860, 340, 'Play again', true, () => this.again());
+    addButton(this, VIEW_W / 2, 952, 340, 'Change difficulty', false, () => this.toTitle());
+    addText(this, VIEW_W / 2, 1030, 'Enter or tap plays again, Esc changes difficulty', 'small', UI.muted);
 
     platform.report({ scene: 'gameover', score: this.score, tick: 0, playerX: 0, playerY: 0 });
     // a short delay so a key held at the end of the run does not restart it
     this.time.delayedCall(450, () => {
-      this.input.keyboard?.once('keydown', () => this.again());
+      this.input.keyboard?.on('keydown', (ev: KeyboardEvent) => {
+        if (ev.key === 'Escape' || ev.key === 't' || ev.key === 'T') this.toTitle();
+        else this.again();
+      });
       this.input.once('pointerdown', () => this.again());
     });
+  }
+
+  private toTitle(): void {
+    if (this.leaving) return;
+    this.leaving = true;
+    this.scene.start('title');
   }
 
   private again(): void {

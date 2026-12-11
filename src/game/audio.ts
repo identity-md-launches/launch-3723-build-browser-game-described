@@ -234,4 +234,73 @@ export class OrchardAudio {
       osc.stop(t + 1.6);
     });
   }
+  private tone(type: OscillatorType, f0: number, f1: number, at: number, peak: number, attack: number, decay: number): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.master) return;
+    const osc = ctx.createOscillator();
+    osc.type = type;
+    osc.frequency.setValueAtTime(f0, at);
+    osc.frequency.exponentialRampToValueAtTime(f1, at + attack + decay);
+    const g = this.env(at, peak, attack, decay);
+    if (!g) return;
+    osc.connect(g);
+    g.connect(this.master);
+    osc.start(at);
+    osc.stop(at + attack + decay + 0.05);
+  }
+
+  /** A golden firefly: a bright three-note chord on top of the bell. */
+  golden(): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.ready) return;
+    const now = ctx.currentTime;
+    [880, 1108.7, 1318.5].forEach((f, i) => this.tone('sine', f, f, now + i * 0.06, 0.07, 0.005, 0.9));
+  }
+
+  /** The lantern hood: a soft brass click, low when shutting, higher when opening. */
+  hood(closed: boolean): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.ready) return;
+    const now = ctx.currentTime;
+    this.tone('triangle', closed ? 520 : 760, closed ? 300 : 980, now, 0.09, 0.003, 0.12);
+    this.tone('sine', closed ? 180 : 260, closed ? 120 : 320, now, 0.06, 0.01, 0.25);
+  }
+
+  /** A bat starts its chase: quick high chitters. */
+  batChase(): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.ready) return;
+    const now = ctx.currentTime;
+    for (let i = 0; i < 4; i++) this.tone('square', 3800 - i * 200, 2600, now + i * 0.07, 0.025, 0.002, 0.04);
+  }
+
+  /** A bat snatches a firefly: a falling bell and a flutter. */
+  steal(): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.master || !this.noise || !this.ready) return;
+    const now = ctx.currentTime;
+    this.tone('sine', 990, 440, now, 0.1, 0.005, 0.45);
+    const src = ctx.createBufferSource();
+    src.buffer = this.noise;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.Q.value = 2;
+    bp.frequency.value = 900;
+    const g = this.env(now, 0.08, 0.01, 0.3);
+    if (!g) return;
+    src.connect(bp);
+    bp.connect(g);
+    g.connect(this.master);
+    src.start(now);
+    src.stop(now + 0.4);
+  }
+
+  /** A ramp lamp lights: a warm rising arpeggio and a low thud as the gate sinks. */
+  lamp(): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.ready) return;
+    const now = ctx.currentTime;
+    [392, 493.9, 587.3, 784].forEach((f, i) => this.tone('sine', f, f, now + i * 0.09, 0.09, 0.01, 1.1));
+    this.tone('triangle', 110, 55, now + 0.35, 0.18, 0.01, 0.5);
+  }
 }

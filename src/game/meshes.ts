@@ -27,7 +27,7 @@ function centroid(v: V3[]): V3 {
   return v3(x * k, y * k, z * k);
 }
 
-/** Build a face. `inside` is any point behind the face, used to point the normal outward. */
+/** Build a face. `inside` is a point behind the face, used to point the normal outward. */
 export function face(v: V3[], color: RGB, inside: V3, opts?: { alpha?: number; emissive?: boolean; twoSided?: boolean }): Face {
   const c = centroid(v);
   let n = norm(cross(sub(v[1], v[0]), sub(v[2], v[0])));

@@ -5,12 +5,7 @@ export const VIEW_W = 720;
 export const VIEW_H = 1080;
 export const FOV_Y = 1.2;
 
-/** Seconds from the start of a run until dawn. */
-export const NIGHT_SECONDS = 210;
-/** Fireflies the lantern needs to light the greenhouse. */
-export const GOAL_FIREFLIES = 12;
-/** Owl strikes the lantern survives; the next one puts it out. */
-export const MAX_STRIKES = 3;
+// Night length, goal, strikes, owl and bat counts depend on the difficulty: see settings.ts.
 /** Seconds of calm at the start before the owls notice the fox. */
 export const START_GRACE = 2.5;
 
@@ -22,9 +17,27 @@ export const FOX_RADIUS = 0.45;
 
 /** Seconds of open moonlight before an owl dives, per terrace. */
 export const EXPOSURE_FILL = [3.4, 2.7, 2.3];
-export const OWLS_PER_TERRACE = [1, 2, 3];
 export const DIVE_SECONDS = 1.5;
 export const STRIKE_GRACE = 2.6;
+/** Each firefly in the lantern makes the fox this much easier for owls to spot. */
+export const BRIGHTNESS_EXPOSURE = 0.035;
+/** At full dawn, moonlight exposure fills this much faster. */
+export const DAWN_EXPOSURE = 0.45;
+
+/** The hood: exposure fills this fraction as fast, and the fox walks this fraction as fast. */
+export const HOOD_EXPOSURE = 0.4;
+export const HOOD_SPEED = 0.8;
+/** Hood meter refill per second while the lantern is open. */
+export const HOOD_REGEN = 0.12;
+
+/** Golden fireflies rest in open moonlight and count this many. */
+export const GOLDEN_VALUE = 3;
+export const GOLDEN_PER_TERRACE = 2;
+
+/** Bats: how far a bat strays from its roost, and how long it carries a stolen firefly. */
+export const BAT_LEASH = 24;
+export const BAT_CARRY = 5;
+export const BAT_COOLDOWN = 3.5;
 
 /** Direction toward the moon. Low in the sky, so shadows are long. */
 export const MOON_DIR = norm(v3(0.35, 0.45, 1));
@@ -60,6 +73,9 @@ export const PALETTE = {
   glass: rgb(0.55, 0.78, 0.86),
   brass: rgb(0.78, 0.6, 0.28),
   flame: rgb(1, 0.82, 0.45),
+  bat: rgb(0.16, 0.13, 0.17),
+  batWing: rgb(0.24, 0.17, 0.22),
+  gate: rgb(0.44, 0.31, 0.2),
 };
 
 /** Moonlit night, then the grey-pink of dawn. */

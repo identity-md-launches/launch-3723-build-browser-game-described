@@ -19,4 +19,9 @@ export interface RunResult {
   terrace: number;
   strikes: number;
   timeLeft: number;
+  steals: number;
+  golden: number;
+  lamps: number;
+  difficulty: string;
+  maxStrikes: number;
 }

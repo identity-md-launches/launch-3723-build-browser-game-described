@@ -3,7 +3,8 @@ import { platform } from '../../platform/sdk';
 import { OrchardAudio } from '../audio';
 import { Backdrop } from '../backdrop';
 import { UI, VIEW_H, VIEW_W } from '../config';
-import { addButton, addText } from '../ui';
+import { DIFFICULTIES, difficulty, difficultyIndex, setDifficulty } from '../settings';
+import { addButton, addSegments, addText } from '../ui';
 
 export class TitleScene extends Phaser.Scene {
   private backdrop: Backdrop | null = null;
@@ -20,19 +21,38 @@ export class TitleScene extends Phaser.Scene {
     shade.fillGradientStyle(0x050812, 0x050812, 0x050812, 0x050812, 0.82, 0.82, 0, 0);
     shade.fillRect(0, 0, VIEW_W, 470);
     shade.fillGradientStyle(0x050812, 0x050812, 0x050812, 0x050812, 0, 0, 0.88, 0.88);
-    shade.fillRect(0, VIEW_H - 400, VIEW_W, 400);
+    shade.fillRect(0, VIEW_H - 470, VIEW_W, 470);
 
     addText(this, VIEW_W / 2, 190, 'Night Orchard', 'display', '#ffe3b0');
     addText(this, VIEW_W / 2, 272, 'Carry the lantern to the greenhouse', 'body', UI.text);
     addText(this, VIEW_W / 2, 312, 'at the top of the hill before dawn.', 'body', UI.text);
 
-    addButton(this, VIEW_W / 2, VIEW_H - 280, 340, 'Play', true, () => this.begin());
-    addText(this, VIEW_W / 2, VIEW_H - 196, 'Catch fireflies. Keep to the shadows.', 'body', UI.warm);
-    addText(this, VIEW_W / 2, VIEW_H - 146, 'WASD or arrows move, mouse looks, Shift sprints', 'small', UI.muted);
-    addText(this, VIEW_W / 2, VIEW_H - 110, 'Phone: left thumb moves, right thumb looks', 'small', UI.muted);
-    addText(this, VIEW_W / 2, VIEW_H - 62, 'Press any key or tap to start', 'small', UI.muted);
+    const blurb = addText(this, VIEW_W / 2, VIEW_H - 362, difficulty().blurb, 'small', UI.muted);
+    const pick = (i: number) => {
+      setDifficulty(i);
+      blurb.setText(difficulty().blurb);
+    };
+    const segs = addSegments(this, VIEW_H - 424, 600, DIFFICULTIES.map((d) => d.label), difficultyIndex(), pick);
+    addButton(this, VIEW_W / 2, VIEW_H - 270, 340, 'Play', true, () => this.begin());
+    addText(this, VIEW_W / 2, VIEW_H - 190, 'Catch fireflies. Keep to the shadows.', 'body', UI.warm);
+    addText(this, VIEW_W / 2, VIEW_H - 142, 'WASD or arrows move, mouse looks, Shift sprints', 'small', UI.muted);
+    addText(this, VIEW_W / 2, VIEW_H - 106, 'Space hoods the lantern. Phone: thumbs and buttons', 'small', UI.muted);
+    addText(this, VIEW_W / 2, VIEW_H - 58, 'Left or right picks difficulty. Enter or tap starts', 'small', UI.muted);
 
-    this.input.keyboard?.once('keydown', () => this.begin());
+    const kb = this.input.keyboard;
+    kb?.on('keydown', (ev: KeyboardEvent) => {
+      const k = ev.key;
+      if (k === 'ArrowLeft' || k === 'a' || k === 'A') {
+        pick(difficultyIndex() - 1);
+        segs.select(difficultyIndex());
+      } else if (k === 'ArrowRight' || k === 'd' || k === 'D') {
+        pick(difficultyIndex() + 1);
+        segs.select(difficultyIndex());
+      } else if (k === '1' || k === '2' || k === '3') {
+        pick(Number(k) - 1);
+        segs.select(difficultyIndex());
+      } else this.begin();
+    });
     this.input.once('pointerdown', () => this.begin());
     platform.report({ scene: 'title', score: 0, tick: 0, playerX: 0, playerY: 0 });
     platform.ready();

@@ -2,9 +2,11 @@
 
 A fox carries a lantern up a terraced apple orchard at night. Walk through fireflies to add them
 to the lantern, which glows brighter and wider with each one. Owls circle overhead and dive when
-the fox stays too long in open moonlight, so move between the long shadows of trees, stone walls
-and the water tower. A strike scatters half of your fireflies. Reach the greenhouse at the top of
-the hill with 12 fireflies before dawn. The sky slowly lightens as the clock runs down.
+the fox stays too long in open moonlight, so move between the long shadows of trees, stone walls,
+the water tower and the greenhouse. A strike scatters half of your fireflies. Bats hunt the
+lantern's light and steal fireflies, so hood the lantern when they come. Spend fireflies to light
+the lamp at the foot of each ramp, then carry enough light into the greenhouse at the top before
+dawn. The sky slowly lightens as the clock runs down.
 
 The game is built on this repository's Vite + React + Phaser 3 arcade template. Everything the
 player sees and hears is made in code: the 3D world, its lighting and the sound. There are no
@@ -17,16 +19,70 @@ image, model, font or audio files.
 | Move | WASD or arrow keys | left thumb (floating stick) |
 | Look | move the mouse (click to lock the pointer, or drag); Q / E turn | drag with the right thumb |
 | Sprint | Shift (short burst, refills) | Sprint button |
+| Hood the lantern | Space or H (toggle) | Hood button |
 | Pause | P or Esc | pause button, top right |
 
-- Three terraces, linked by stone ramps. Each one higher up has more owls (1, 2, 3) and less
-  shade: about 38 %, 28 % and 11 % of the ground is in shadow.
-- Standing in moonlight fills the exposure meter. When it is full an owl dives, and a red ring
-  marks where it is aiming. Get into shadow or get clear to make it miss.
-- Three strikes put the lantern out. If dawn comes first (3:30) you lose too. A fox that does
-  nothing is struck three times in about 20 to 23 seconds.
-- Score: fireflies in the lantern x 100, fireflies caught x 10, terraces reached x 300. A win
-  adds 1000, plus 10 per second of night left and 250 per lantern pip left.
+The actions are also declared in `gameDefinition.actions` (`src/game/index.ts`). Each one does what it says.
+
+### Mechanics and how they interact
+
+1. **Fireflies and lantern light.** Walking through a firefly adds it to the lantern. The light
+   swells and grows wider, and a ring of light answers each catch. **Golden fireflies** count 3. They
+   rest out in open moonlight, well away from any shade, so catching one is a risk for a reward.
+2. **Moonlight, shadows and owls.** In open moonlight the exposure meter fills. When it is full,
+   an owl dives and a red ring marks where it aims. Get into shadow before it lands and it pulls up.
+   Otherwise it strikes: half the fireflies scatter, the screen flashes red and the camera shakes.
+   **A brighter lantern is easier to spot.** Each firefly makes the meter fill 3.5 % faster, and the
+   paling dawn adds up to 45 % more. Shade covers about 39 %, 30 % and 13 % of the three terraces.
+3. **The hood (Space / Hood).** Shutting the lantern makes moonlight fill the meter at 40 % of
+   the speed. Bats lose the fox at once. But the fox walks at 80 % speed and cannot catch fireflies.
+   The hood meter drains in 4.5 to 7 seconds and refills in about 8 when the lantern is open. When
+   it runs out, "the fireflies push the hood open".
+4. **Bats: the second opponent.** Bats circle their tree and ignore shadows. They chase an open
+   lantern that has fireflies in it once it comes within its light radius plus 4 m, so a bright
+   lantern draws them from further away. On contact a bat steals one firefly (amber flash) and
+   carries it home. A few seconds later it lets it go near its tree, where you can catch it again.
+   Hood the lantern or sprint away (bats are faster than walking and slower than sprinting).
+   Owls want you in shadow and bats want you dark. Both cost you the light you need.
+5. **Ramp lamps.** A gate closes each ramp up to the next terrace. Bring enough fireflies to the
+   lamp beside the ramp foot and they leave the lantern to light it. The lamp blooms and the gate
+   sinks into the ground. Spending light dims the lantern, which also makes the fox harder to spot.
+6. **Sprint** is a short burst that drains a meter. It is also how to outrun bats and reach shade in time.
+
+### Shape of a run
+
+- **Opening, teaching by play.** Three fireflies sit in a line straight ahead of the gate. Short
+  tips show up the first time each thing happens: the first catch, the first exposure in
+  moonlight, the first shade, the first golden firefly, the first bat chase, the first hood,
+  enough light for the lamp, and a bright lantern. A goal line under the top panels always gives
+  the next step.
+- **Rising pressure.** Each terrace has more owls (Standard: 1, 2, 3), more bats (1, 2, 3), less
+  shade and a dearer lamp. Exposure fills faster as the lantern brightens and as dawn nears, and
+  bats speed up toward dawn.
+- **Peak.** Terrace 3 is mostly open moonlight with the most owls and bats, and it needs the most light.
+- **Ending.** The greenhouse throws a short shadow over its door, a last refuge. Reach it with
+  enough fireflies to win (a gold flash and a fanfare). You lose if dawn comes first or the owls
+  strike too often. The end screen shows the score, stats, a tip, **Play again** and **Change difficulty**.
+
+### Difficulty (title screen; `gameDefinition.options`)
+
+| | Gentle | Standard | Hard |
+| --- | --- | --- | --- |
+| Night | 7:00 | 6:00 | 5:00 |
+| Lantern strikes | 4 | 3 | 3 |
+| Greenhouse needs | 12 | 16 | 18 |
+| Ramp lamps cost | 5, 6 | 6, 8 | 7, 9 |
+| Exposure speed | x0.72 | x1 | x1.3 |
+| Owls per terrace | 1, 2, 2 | 1, 2, 3 | 2, 3, 4 |
+| Bats per terrace | 1, 1, 2 | 1, 2, 3 | 2, 3, 3 |
+| Bat speed (m/s) | 4.8 | 6.2 | 7.2 |
+| Hood lasts | 7 s | 5.5 s | 4.5 s |
+
+To choose, click or tap a segment, or press Left / Right (A / D) or 1 to 3. Enter or a tap
+elsewhere starts the run. The choice lasts for the session and is not stored.
+
+Score: fireflies in the lantern x 100, fireflies caught x 10, terraces reached x 300 and lamps
+lit x 200. A win adds 1000, plus 10 per second of night left and 250 per lantern strike left.
 
 ## Install, preview, rebuild
 
@@ -50,19 +106,82 @@ are inline SVG data URIs, so no image file is added.
 | --- | --- |
 | `index.ts` | `gameDefinition`: title and scenes |
 | `config.ts` | tuning, palette, type scale |
+| `settings.ts` | the three difficulties and the session's choice |
 | `math3d.ts` | vectors, perspective camera, clipping |
 | `meshes.ts` | low-poly builders: box, prism, cone, canopy, apple |
 | `world.ts` | terraces, ramps, trees, walls, water tower, greenhouse, moon shadows, collision |
 | `renderer.ts` | painter's-algorithm 3D renderer, sky, lantern pool, glows, mist |
-| `actors.ts` | fox (with lantern) and owl meshes |
-| `run.ts` | one run: movement, fireflies, owls, exposure, strikes, dawn, win and loss |
+| `actors.ts` | fox (with lantern), owl, bat and ramp-gate meshes |
+| `run.ts` | one run: movement, fireflies, golden fireflies, owls, exposure, hood, bats, ramp lamps, tips, strikes, dawn, win and loss |
 | `controls.ts` | keyboard, mouse and touch through Phaser input |
 | `hud.ts`, `ui.ts` | HUD, buttons, text styles |
-| `audio.ts` | synthesised wind, crickets, hoots, pickup bell, screech, strike, fanfares |
+| `audio.ts` | synthesised wind, crickets, hoots, pickup bell, golden chord, hood click, bat chitter, theft, lamp arpeggio, screech, strike, fanfares |
 | `backdrop.ts`, `shared.ts` | orbiting orchard behind menus; the shared world |
 | `scenes/` | Title, Play, Pause, GameOver |
 
-## Validation (this build)
+## Validation (stage 2 build)
+
+Commands run on this machine for this stage, with their results:
+
+- `npx tsc --noEmit -p .`: no errors.
+- `npm run build` and then `node tools/share-meta.mjs`: both succeed. Output is `dist/index.html`,
+  `dist/assets/index-CTFUa291.js` (1.69 MB, 411 kB gzip, mostly Phaser) and
+  `dist/assets/index-Ddii4qzD.css`. Asset URLs are relative (`./assets/...`). The head has a title,
+  description, og:title, og:image and favicon.
+- Source scan over `src/game` for page globals (`window`, `document`, `globalThis`, `navigator`,
+  `fetch`, storage), `any`, `as unknown`, `eval`, `new Function`, character-code strings and
+  URLs: no matches. The only hits were the word "top" as a local variable and in copy. The one
+  string-keyed lookup (`TYPE[role]`) was replaced with a switch (`src/game/ui.ts`).
+- Headless logic test (`Run` and `World` bundled with esbuild and stepped at 30 Hz in Node, with
+  a scripted player):
+  - An idle fox loses to owls on every difficulty: Gentle in 31.2 s, Standard in 20.4 s and Hard in 18.5 s.
+  - Hood: moonlight exposure rate goes from 0.295/s to 0.118/s. The hood opens by itself after 5.5 s on Standard.
+  - Brightness: the exposure rate is 0.297/s with 0 fireflies and 0.422/s with 12.
+  - Bats chase, the hood makes them break off, and thefts happen and are counted.
+  - Lamps light, take their cost from the lantern and open the gates. With a lamp unlit, the
+    ramp cannot be climbed.
+  - The bot steers in straight lines, knows where every firefly is and decides instantly. It won
+    Standard in 84 s, 102 s and 109 s, lost one Standard run to owls at 81 s, and won Gentle in
+    53 s. It did not win Hard (it stalled on terrace 2). With owls switched off it won every
+    difficulty in 48 to 64 s.
+  - The 3 to 8 minute run length is an estimate, not a measurement. A human has to steer the
+    camera, search for fireflies and wait in shade, so a good run should take two to three times
+    as long as the bot's, about 3 to 5 minutes. The night (5 to 7 minutes) caps every run below 8 minutes.
+- Browser checks **were not performed for this stage**. Playwright installed outside the repository,
+  but its Chromium could not start because the machine has no `libglib-2.0` and no root to install
+  it. The design probe (`taste.mjs`) therefore failed at its render step. No screenshots, rendered
+  contrast, frame rate or touch tests were made for stage 2. The stage 1 browser results (below)
+  were for the earlier build.
+
+### Better Interface review (stage 2, without a browser)
+
+Coverage: the six domains, checked against the source (the "without a browser" checks). The
+rendered checks were not performed (see above).
+
+- Writing: tips and HUD lines say what to do ("Bat chasing: press Space"). Touch players see
+  "tap Hood" instead of key names (`src/game/run.ts`, `src/game/hud.ts`).
+  - Found and fixed: the HUD lines "Moonlight, hooded: hard to see" and "Owl diving: get into
+    shadow!" would have run past the 360 px panel at 24 px. They were shortened (`src/game/hud.ts`).
+  - Found and fixed: the touch tip read "Hood hoods the lantern". It now reads "Tap Hood to shutter the lantern".
+- Layout: the bottom panel was narrowed to 360 px so it clears the touch Hood button
+  (`src/game/controls.ts:21`). The objective strip sits at y 180 to 228, clear of the top panels
+  and of messages at y 300.
+- Typography: still five sizes from `TYPE`. The new segment labels use `title` and the new HUD labels use `small`.
+- Colour: threats use `UI.danger`, the hood uses `UI.cool` and gold stays for light. Each state
+  also has a word ("Hooded", "Bat chasing", "Owl diving"), not colour alone.
+- Accessibility: difficulty can be chosen from the keyboard (Left / Right, 1 to 3). Esc on the end
+  screen changes difficulty. Segments are 72 px tall and buttons 76 px.
+  - Found and fixed: buttons now stop pointer-down too, so pressing "Change difficulty" can no
+    longer also fire "tap anywhere to play again" (`src/game/ui.ts`).
+- UI: every action and hit has an answer in motion and light:
+  - a catch: a ring and a lantern swell
+  - a golden catch: a gold ring and a chord
+  - the hood: the light shrinks, and a click sounds
+  - a bat theft: an amber flash, a small shake, and the stolen firefly glowing in the bat's claws
+  - a lamp: sparks fly to it, it blooms, the gate sinks, and an arpeggio plays
+  - a strike: a red flash, a shake and the scatter
+
+### Stage 1 validation (earlier build, kept for the record)
 
 Commands run on this machine, with their results:
 
@@ -113,6 +232,11 @@ source and against screenshots at 390 x 844 and 1440 x 900.
 - UI: there is one primary action per screen, hover states, and pointer-up activation that does not also trigger "tap anywhere".
 
 ### Limitations
+- Stage 2: the difficulty option and the action list are declared on `gameDefinition` (`options`,
+  `actions`). This template's platform (`src/main.tsx`) reads only `title`, `backgroundColor` and
+  `scenes`. So the choice itself is made on the game's title screen, and the HUD is the game's own
+  (`src/game/hud.ts`), because there is no `kit.hud`.
+- Stage 2: nothing was checked in a browser (see above). Layout numbers in DESIGN.md come from the source.
 
 - The repository is the Phaser 3 template. It has no Three.js kit (`src/platform/kit/types.ts`
   does not exist), so the game follows this repository's `TEMPLATE_RULES.md`: Phaser scenes,

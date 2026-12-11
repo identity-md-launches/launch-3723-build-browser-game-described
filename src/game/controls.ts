@@ -1,7 +1,7 @@
 // Keyboard, mouse and touch, read through Phaser's input plugin only.
-// Keyboard: WASD or arrows move, Q/E turn, Shift sprints, P or Esc pauses.
+// Keyboard: WASD or arrows move, Q/E turn, Shift sprints, Space (or H) hoods the lantern, P or Esc pauses.
 // Mouse: drag (or move while the pointer is locked) to look.
-// Touch: left thumb is a floating stick, right thumb drags to look, the button sprints.
+// Touch: left thumb is a floating stick, right thumb drags to look, buttons sprint and hood.
 import Phaser from 'phaser';
 import { UI, VIEW_H, VIEW_W } from './config';
 import { textStyle } from './ui';
@@ -12,10 +12,13 @@ export interface ControlState {
   lookX: number;
   lookY: number;
   sprint: boolean;
+  /** True on the frame the hood control was pressed: it toggles the hood. */
+  hood: boolean;
 }
 
 const KC = Phaser.Input.Keyboard.KeyCodes;
 export const SPRINT_BUTTON = { x: VIEW_W - 108, y: VIEW_H - 170, r: 64 };
+export const HOOD_BUTTON = { x: VIEW_W - 262, y: VIEW_H - 112, r: 56 };
 export const PAUSE_BUTTON = { x: VIEW_W - 76, y: 24, w: 56, h: 56 };
 
 export class Controls {
@@ -34,6 +37,8 @@ export class Controls {
   touchSeen = false;
   private gfx: Phaser.GameObjects.Graphics;
   private sprintLabel: Phaser.GameObjects.Text;
+  private hoodLabel: Phaser.GameObjects.Text;
+  private hoodPress = false;
 
   constructor(
     private scene: Phaser.Scene,
@@ -54,6 +59,9 @@ export class Controls {
         q: kb.addKey(KC.Q),
         e: kb.addKey(KC.E),
       };
+      kb.addCapture('SPACE');
+      kb.on('keydown-SPACE', () => (this.hoodPress = true));
+      kb.on('keydown-H', () => (this.hoodPress = true));
       kb.on('keydown-P', () => this.onPause());
       kb.on('keydown-ESC', () => this.onPause());
     }
@@ -68,6 +76,15 @@ export class Controls {
       .setOrigin(0.5)
       .setDepth(21)
       .setVisible(false);
+    this.hoodLabel = scene.add
+      .text(HOOD_BUTTON.x, HOOD_BUTTON.y, 'Hood', textStyle('small', UI.text))
+      .setOrigin(0.5)
+      .setDepth(21)
+      .setVisible(false);
+  }
+
+  private inHood(p: Phaser.Input.Pointer): boolean {
+    return Math.hypot(p.x - HOOD_BUTTON.x, p.y - HOOD_BUTTON.y) < HOOD_BUTTON.r + 10;
   }
 
   private inSprint(p: Phaser.Input.Pointer): boolean {
@@ -85,6 +102,10 @@ export class Controls {
       return;
     }
     if (p.wasTouch) this.touchSeen = true;
+    if (p.wasTouch && this.inHood(p)) {
+      this.hoodPress = true;
+      return;
+    }
     if (p.wasTouch && this.inSprint(p)) {
       this.sprintId = p.id;
       return;
@@ -165,17 +186,19 @@ export class Controls {
       mx /= l;
       my /= l;
     }
-    const state: ControlState = { moveX: mx, moveY: my, lookX: this.lookAccX + turn * 2.2 * dt, lookY: this.lookAccY, sprint };
+    const state: ControlState = { moveX: mx, moveY: my, lookX: this.lookAccX + turn * 2.2 * dt, lookY: this.lookAccY, sprint, hood: this.hoodPress };
+    this.hoodPress = false;
     this.lookAccX = 0;
     this.lookAccY = 0;
     return state;
   }
 
   /** Draws the on-screen stick and sprint button once a touch has been seen. */
-  draw(stamina: number): void {
+  draw(stamina: number, hoodMeter: number, hooded: boolean): void {
     const g = this.gfx;
     g.clear();
     this.sprintLabel.setVisible(this.touchSeen);
+    this.hoodLabel.setVisible(this.touchSeen);
     if (!this.touchSeen) return;
     if (this.stickId >= 0) {
       g.fillStyle(0xffffff, 0.08);
@@ -191,6 +214,13 @@ export class Controls {
     g.lineStyle(5, UI.accent, 0.9);
     g.beginPath();
     g.arc(SPRINT_BUTTON.x, SPRINT_BUTTON.y, SPRINT_BUTTON.r - 4, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * stamina, false);
+    g.strokePath();
+    // the hood button fills dark while the hood is shut; its ring is the hood meter
+    g.fillStyle(hooded ? 0x1d2a52 : UI.panel, hooded ? 0.85 : 0.5);
+    g.fillCircle(HOOD_BUTTON.x, HOOD_BUTTON.y, HOOD_BUTTON.r);
+    g.lineStyle(5, 0xa9c6ff, 0.9);
+    g.beginPath();
+    g.arc(HOOD_BUTTON.x, HOOD_BUTTON.y, HOOD_BUTTON.r - 4, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(0.001, hoodMeter), false);
     g.strokePath();
   }
 
