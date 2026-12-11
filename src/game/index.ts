@@ -1,8 +1,10 @@
-// WRITABLE. This file and everything under src/game/ and public/assets/ is the
-// game. Everything else in the repository is the platform and must not change.
+// WRITABLE. This file and everything under src/game/ is the game.
+// Night Orchard: a fox carries a lantern up a terraced orchard at night,
+// gathering fireflies and hiding from owls in the moon shadows.
 import type Phaser from 'phaser';
 import { TitleScene } from './scenes/TitleScene';
 import { PlayScene } from './scenes/PlayScene';
+import { PauseScene } from './scenes/PauseScene';
 import { GameOverScene } from './scenes/GameOverScene';
 
 export const gameDefinition: {
@@ -10,7 +12,7 @@ export const gameDefinition: {
   backgroundColor?: string;
   scenes: Array<typeof Phaser.Scene>;
 } = {
-  title: 'Star Dodge',
-  backgroundColor: '#0b1020',
-  scenes: [TitleScene, PlayScene, GameOverScene],
+  title: 'Night Orchard',
+  backgroundColor: '#070b1c',
+  scenes: [TitleScene, PlayScene, PauseScene, GameOverScene],
 };

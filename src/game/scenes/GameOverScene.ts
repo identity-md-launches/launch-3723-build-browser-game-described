@@ -1,31 +1,64 @@
 import Phaser from 'phaser';
 import { platform } from '../../platform/sdk';
+import { Backdrop } from '../backdrop';
+import { UI, VIEW_H, VIEW_W } from '../config';
+import type { RunResult } from '../shared';
+import { addButton, addText, formatTime } from '../ui';
 
 export class GameOverScene extends Phaser.Scene {
+  private backdrop: Backdrop | null = null;
+  private score = 0;
+  private leaving = false;
+
   constructor() {
     super('gameover');
   }
 
-  create(data: { score?: number }): void {
-    const { width, height } = this.scale;
-    const score = data.score ?? 0;
-    this.add
-      .text(width / 2, height * 0.38, 'GAME OVER', { fontFamily: 'monospace', fontSize: '72px', color: '#ef476f' })
-      .setOrigin(0.5);
-    this.add
-      .text(width / 2, height * 0.5, `Score ${score}`, { fontFamily: 'monospace', fontSize: '48px', color: '#ffffff' })
-      .setOrigin(0.5);
-    this.add
-      .text(width / 2, height * 0.62, 'Tap or press any key to play again', { fontFamily: 'monospace', fontSize: '26px', color: '#8ecae6' })
-      .setOrigin(0.5);
+  create(data: Partial<RunResult>): void {
+    const won = data.won ?? false;
+    this.score = data.score ?? 0;
+    this.leaving = false;
+    this.backdrop = new Backdrop(this, won ? 0.75 : data.reason === 'dawn' ? 1 : 0.2, won);
+    const shade = this.add.graphics().setDepth(25);
+    shade.fillStyle(0x050812, 0.6);
+    shade.fillRect(0, 0, VIEW_W, VIEW_H);
+    shade.fillStyle(UI.panel, 0.82);
+    shade.fillRoundedRect(40, 200, VIEW_W - 80, 600, 28);
 
-    platform.report({ scene: 'gameover', score, tick: 0, playerX: 0, playerY: 0 });
+    const headline = won ? 'The greenhouse glows' : data.reason === 'dawn' ? 'Dawn came first' : 'The lantern went out';
+    const line = won
+      ? `You lit it with ${formatTime(data.timeLeft ?? 0)} of night to spare.`
+      : data.reason === 'dawn'
+        ? 'The sun rose before the fox reached the top.'
+        : 'Three owl strikes scattered the light.';
+    addText(this, VIEW_W / 2, 290, won ? 'You made it' : 'Run over', 'body', won ? UI.warm : UI.danger);
+    addText(this, VIEW_W / 2, 350, headline, 'headline', '#ffe3b0');
+    addText(this, VIEW_W / 2, 412, line, 'body', UI.text);
+    addText(this, VIEW_W / 2, 500, `Score ${this.score.toLocaleString('en-US')}`, 'headline', UI.warm);
+    addText(this, VIEW_W / 2, 572, `Fireflies in the lantern: ${data.fireflies ?? 0}`, 'body', UI.text);
+    addText(this, VIEW_W / 2, 614, `Highest terrace: ${(data.terrace ?? 0) + 1} of 3`, 'body', UI.text);
+    addText(this, VIEW_W / 2, 656, `Owl strikes: ${data.strikes ?? 0}`, 'body', UI.text);
+    addText(this, VIEW_W / 2, 730, won ? 'Can you get there with more night left?' : 'Tip: keep to tree and wall shadows.', 'small', UI.muted);
 
-    // Short delay so the key that was held when the run ended does not restart it.
-    this.time.delayedCall(400, () => {
-      const restart = () => this.scene.start('play');
-      this.input.keyboard?.once('keydown', restart);
-      this.input.once('pointerdown', restart);
+    addButton(this, VIEW_W / 2, 880, 340, 'Play again', true, () => this.again());
+    addText(this, VIEW_W / 2, 962, 'Press any key or tap to play again', 'small', UI.muted);
+
+    platform.report({ scene: 'gameover', score: this.score, tick: 0, playerX: 0, playerY: 0 });
+    // a short delay so a key held at the end of the run does not restart it
+    this.time.delayedCall(450, () => {
+      this.input.keyboard?.once('keydown', () => this.again());
+      this.input.once('pointerdown', () => this.again());
     });
+  }
+
+  private again(): void {
+    if (this.leaving) return;
+    this.leaving = true;
+    this.scene.start('play');
+  }
+
+  update(_t: number, delta: number): void {
+    this.backdrop?.update(Math.min(delta / 1000, 0.05));
+    platform.report({ scene: 'gameover', score: this.score, tick: 0, playerX: 0, playerY: 0 });
   }
 }
