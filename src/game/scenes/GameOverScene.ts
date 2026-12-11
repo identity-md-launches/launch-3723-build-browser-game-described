@@ -3,15 +3,17 @@ import { platform } from '../../platform/sdk';
 import { Backdrop } from '../backdrop';
 import { UI, VIEW_H, VIEW_W } from '../config';
 import type { RunResult } from '../shared';
+import { PAD, padScene, onPadButton } from '../pad';
 import { addButton, addText, formatTime } from '../ui';
 
 export class GameOverScene extends Phaser.Scene {
   private backdrop: Backdrop | null = null;
   private score = 0;
   private leaving = false;
+  private armed = false;
 
   constructor() {
-    super('gameover');
+    super(padScene('gameover'));
   }
 
   create(data: Partial<RunResult>): void {
@@ -29,7 +31,7 @@ export class GameOverScene extends Phaser.Scene {
     const line = won
       ? `You lit it with ${formatTime(data.timeLeft ?? 0)} of night to spare.`
       : data.reason === 'dawn'
-        ? 'The sun rose before the fox reached the top.'
+        ? 'The sun rose before the fox got there.'
         : `${data.maxStrikes ?? 3} owl strikes scattered the light.`;
     addText(this, VIEW_W / 2, 290, `${won ? 'You made it' : 'Run over'} · ${data.difficulty ?? 'Standard'}`, 'body', won ? UI.warm : UI.danger);
     addText(this, VIEW_W / 2, 350, headline, 'headline', '#ffe3b0');
@@ -42,24 +44,40 @@ export class GameOverScene extends Phaser.Scene {
     const tip = won
       ? 'Can you get there with more night left?'
       : data.reason === 'dawn'
-        ? 'Tip: golden fireflies count three. Sprint between shadows.'
+        ? 'Tip: golden fireflies count three.'
         : (data.steals ?? 0) > 2
-          ? 'Tip: hood the lantern when a bat gives chase.'
+          ? 'Tip: hood the lantern when a bat chases.'
           : 'Tip: keep to tree and wall shadows.';
     addText(this, VIEW_W / 2, 750, tip, 'small', UI.muted);
 
     addButton(this, VIEW_W / 2, 860, 340, 'Play again', true, () => this.again());
     addButton(this, VIEW_W / 2, 952, 340, 'Change difficulty', false, () => this.toTitle());
-    addText(this, VIEW_W / 2, 1030, 'Enter or tap plays again, Esc changes difficulty', 'small', UI.muted);
+    addText(this, VIEW_W / 2, 1030, 'Enter plays again · Esc changes difficulty', 'small', UI.muted);
 
     platform.report({ scene: 'gameover', score: this.score, tick: 0, playerX: 0, playerY: 0 });
-    // a short delay so a key held at the end of the run does not restart it
-    this.time.delayedCall(450, () => {
-      this.input.keyboard?.on('keydown', (ev: KeyboardEvent) => {
-        if (ev.key === 'Escape' || ev.key === 't' || ev.key === 'T') this.toTitle();
-        else this.again();
-      });
+    // The run usually ends with W or Up held (walking into the greenhouse door), and a held key
+    // keeps sending repeats. Only a fresh press counts: auto-repeats are ignored, and so is any
+    // key that was already down when this screen opened, until it has been released.
+    const held = new Set<string>();
+    const kb = this.input.keyboard;
+    kb?.on('keydown', (ev: KeyboardEvent) => {
+      if (ev.repeat || held.has(ev.code) || !this.armed) {
+        held.add(ev.code);
+        return;
+      }
+      if (ev.key === 'Escape' || ev.key === 't' || ev.key === 'T') this.toTitle();
+      else if (ev.key === 'Enter' || ev.key === ' ') this.again();
+    });
+    kb?.on('keyup', (ev: KeyboardEvent) => held.delete(ev.code));
+    this.armed = false;
+    this.time.delayedCall(600, () => {
+      this.armed = true;
       this.input.once('pointerdown', () => this.again());
+    });
+    onPadButton(this, (b) => {
+      if (!this.armed) return;
+      if (b === PAD.A || b === PAD.START) this.again();
+      else if (b === PAD.B || b === PAD.BACK) this.toTitle();
     });
   }
 

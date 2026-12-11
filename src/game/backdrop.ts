@@ -29,7 +29,8 @@ export class Backdrop {
     const dist = 9;
     const pos = v3(f.x - Math.sin(a) * dist * -1, f.y + 3.4, f.z - Math.cos(a) * dist * -1);
     const yaw = Math.atan2(f.x - pos.x, f.z - pos.z);
-    this.cam.set(pos, yaw, 0.2, VIEW_W, VIEW_H, FOV_Y);
+    // looking a little further down puts the fox in the clear band between the title and the menu
+    this.cam.set(pos, yaw, 0.3, VIEW_W, VIEW_H, FOV_Y);
     const heading = 0.5;
     const lantern = placeY(LANTERN_LOCAL, heading, f);
     const glows: Glow[] = [{ pos: lantern, size: 1.4, color: 0xffc070, alpha: 0.9 }];

@@ -6,6 +6,7 @@ import {
   BAT_LEASH,
   BRIGHTNESS_EXPOSURE,
   DAWN_EXPOSURE,
+  DIVE_COMMIT,
   DIVE_SECONDS,
   EXPOSURE_FILL,
   FOX_RADIUS,
@@ -20,6 +21,7 @@ import {
   SPRINT_SPEED,
   START_GRACE,
   STRIKE_GRACE,
+  STRIKE_RADIUS,
 } from './config';
 import { LANTERN_LOCAL } from './actors';
 import type { ControlState } from './controls';
@@ -103,6 +105,8 @@ export type EndReason = 'greenhouse' | 'dawn' | 'owls';
 
 export class Run {
   fox = { pos: v3(START.x, START.y, START.z), heading: 0, speed: 0, walk: 0, stamina: 1, sprinting: false };
+  /** Smoothed ground velocity of the fox in m/s: owls lead their dive by it. */
+  foxVel = v3(0, 0, 0);
   yaw = 0;
   pitch = 0.28;
   fireflies: Firefly[] = [];
@@ -134,8 +138,8 @@ export class Run {
   steals = 0;
   goldenCaught = 0;
   lampFlash = 0;
-  /** What the HUD calls the hood control, set by the scene for keyboard or touch. */
-  hoodKey = 'Space';
+  /** How to hood the lantern on the device in use ('press Space', 'tap Hood', 'press X'), set by the scene. */
+  hoodKey = 'press Space';
   readonly diff: Difficulty;
   private lightR = 5;
   private lightI = 0.55;
@@ -334,6 +338,8 @@ export class Run {
 
     // move relative to the camera
     const fox = this.fox;
+    const fromX = fox.pos.x;
+    const fromZ = fox.pos.z;
     const mag = Math.min(1, Math.hypot(input.moveX, input.moveY));
     const wantSprint = input.sprint && mag > 0.1 && fox.stamina > 0.02;
     fox.sprinting = wantSprint;
@@ -366,6 +372,11 @@ export class Run {
     }
     fox.walk += fox.speed * dt * 2.4;
     fox.pos.y = heightAt(fox.pos.x, fox.pos.z);
+    if (dt > 0) {
+      const kv = clamp(dt * 8, 0, 1);
+      this.foxVel.x = lerp(this.foxVel.x, (fox.pos.x - fromX) / dt, kv);
+      this.foxVel.z = lerp(this.foxVel.z, (fox.pos.z - fromZ) / dt, kv);
+    }
 
     const t = terraceOfHeight(fox.pos.y);
     if (t !== this.terrace) {
@@ -498,7 +509,7 @@ export class Run {
           b.state = 'chase';
           b.giveUp = 0;
           this.events.batChase();
-          this.tip('bat', `A bat is after your light! ${this.hoodKey === 'Space' ? 'Press Space to hood the lantern' : 'Tap Hood to shutter the lantern'}`, true);
+          this.tip('bat', `A bat is after your light! ${this.hoodKey.charAt(0).toUpperCase()}${this.hoodKey.slice(1)} to hood the lantern`, true);
         }
       } else if (b.state === 'chase') {
         const speed = this.diff.batSpeed * (1 + 0.15 * this.dawn);
@@ -625,7 +636,13 @@ export class Run {
         o.heading = Math.atan2(o.pos.x - prev.x, o.pos.z - prev.z) || o.heading;
       } else if (o.state === 'dive') {
         o.t += dt / DIVE_SECONDS;
-        if (o.t < 0.65) o.target = v3(fox.pos.x, fox.pos.y + 0.7, fox.pos.z);
+        // the owl leads the fox: it aims where the fox will be when the talons land,
+        // and commits only in the last moment, so a straight run through moonlight is caught
+        // and only shade or a late change of direction (a sprint sideways) escapes
+        if (o.t < DIVE_COMMIT) {
+          const left = (1 - o.t) * DIVE_SECONDS;
+          o.target = v3(fox.pos.x + this.foxVel.x * left, fox.pos.y + 0.7, fox.pos.z + this.foxVel.z * left);
+        }
         const e = Math.pow(clamp(o.t, 0, 1), 1.7);
         const prev = o.pos;
         o.pos = v3(lerp(o.from.x, o.target.x, e), lerp(o.from.y, o.target.y, Math.sqrt(e)), lerp(o.from.z, o.target.z, e));
@@ -636,11 +653,16 @@ export class Run {
           this.exposure = 0.2;
           this.events.escaped();
         } else if (o.t >= 1) {
-          const near = Math.hypot(fox.pos.x - o.target.x, fox.pos.z - o.target.z) < 1.7;
-          if (near && !this.inShadow && this.invuln <= 0) this.strike();
-          else this.events.escaped();
+          const near = Math.hypot(fox.pos.x - o.target.x, fox.pos.z - o.target.z) < STRIKE_RADIUS;
           this.climb(o);
-          this.exposure = 0.25;
+          if (near && !this.inShadow && this.invuln <= 0) {
+            this.strike();
+            this.exposure = 0.25;
+          } else {
+            this.events.escaped();
+            // a dodge in the open buys only a moment: the owls are still watching
+            this.exposure = 0.6;
+          }
         }
       } else {
         o.t += dt / 1.6;
@@ -672,9 +694,15 @@ export class Run {
       const d = 4 + Math.random() * 6;
       const x = fox.x + Math.cos(a) * d;
       const z = fox.z + Math.sin(a) * d;
-      if (Math.abs(x) > HALF_WIDTH - 2 || Math.abs(heightAt(x, z) - fox.y) > 0.01 || this.world.blocked(x, z, 0.8)) continue;
+      if (Math.abs(x) > HALF_WIDTH - 2 || z < TERRACES[0].z0 + 2 || z > TERRACES[2].z1 - 2 || this.world.blocked(x, z, 0.8)) continue;
+      // land on flat ground of the terrace the point lies on (not a ramp or a wall face),
+      // no more than one terrace step above or below the fox
+      const h = heightAt(x, z);
+      const ground = TERRACES[terraceOfHeight(h)].y;
+      if (Math.abs(h - ground) > 0.01 || Math.abs(ground - fox.y) > 4.5) continue;
+      if (RAMPS.some((_r, i) => onRamp(i, x, z))) continue;
       const lp = this.lanternPos();
-      this.fireflies.push({ home: v3(x, fox.y + 0.9 + Math.random() * 0.8, z), pos: v3(lp.x, lp.y, lp.z), phase: Math.random() * 6, wait: 1.4, taken: false, value: 1 });
+      this.fireflies.push({ home: v3(x, ground + 0.9 + Math.random() * 0.8, z), pos: v3(lp.x, lp.y, lp.z), phase: Math.random() * 6, wait: 1.4, taken: false, value: 1 });
       placed++;
     }
     this.events.strike();

@@ -3,6 +3,8 @@ import { platform } from '../../platform/sdk';
 import { OrchardAudio } from '../audio';
 import { Backdrop } from '../backdrop';
 import { UI, VIEW_H, VIEW_W } from '../config';
+import { lastInput } from '../controls';
+import { PAD, padScene, onPadButton } from '../pad';
 import { DIFFICULTIES, difficulty, difficultyIndex, setDifficulty } from '../settings';
 import { addButton, addSegments, addText } from '../ui';
 
@@ -11,7 +13,7 @@ export class TitleScene extends Phaser.Scene {
   private started = false;
 
   constructor() {
-    super('title');
+    super(padScene('title'));
   }
 
   create(): void {
@@ -23,24 +25,27 @@ export class TitleScene extends Phaser.Scene {
     shade.fillGradientStyle(0x050812, 0x050812, 0x050812, 0x050812, 0, 0, 0.88, 0.88);
     shade.fillRect(0, VIEW_H - 470, VIEW_W, 470);
 
+    // a headline and one plain line under it; the fox and its lantern stand in the gap below
     addText(this, VIEW_W / 2, 190, 'Night Orchard', 'display', '#ffe3b0');
-    addText(this, VIEW_W / 2, 272, 'Carry the lantern to the greenhouse', 'body', UI.text);
-    addText(this, VIEW_W / 2, 312, 'at the top of the hill before dawn.', 'body', UI.text);
+    addText(this, VIEW_W / 2, 268, 'Catch fireflies. Keep to the shadows.', 'body', UI.warm);
 
-    const blurb = addText(this, VIEW_W / 2, VIEW_H - 362, difficulty().blurb, 'small', UI.muted);
+    const blurb = addText(this, VIEW_W / 2, VIEW_H - 340, difficulty().blurb, 'small', UI.muted);
     const pick = (i: number) => {
       setDifficulty(i);
       blurb.setText(difficulty().blurb);
     };
-    const segs = addSegments(this, VIEW_H - 424, 600, DIFFICULTIES.map((d) => d.label), difficultyIndex(), pick);
-    addButton(this, VIEW_W / 2, VIEW_H - 270, 340, 'Play', true, () => this.begin());
-    addText(this, VIEW_W / 2, VIEW_H - 190, 'Catch fireflies. Keep to the shadows.', 'body', UI.warm);
-    addText(this, VIEW_W / 2, VIEW_H - 142, 'WASD or arrows move, mouse looks, Shift sprints', 'small', UI.muted);
-    addText(this, VIEW_W / 2, VIEW_H - 106, 'Space hoods the lantern. Phone: thumbs and buttons', 'small', UI.muted);
-    addText(this, VIEW_W / 2, VIEW_H - 58, 'Left or right picks difficulty. Enter or tap starts', 'small', UI.muted);
+    const segs = addSegments(this, VIEW_H - 400, 600, DIFFICULTIES.map((d) => d.label), difficultyIndex(), pick);
+    addButton(this, VIEW_W / 2, VIEW_H - 260, 340, 'Play', true, () => this.begin());
+    addText(this, VIEW_W / 2, VIEW_H - 176, 'WASD or arrows move · Shift sprints · Space hoods', 'small', UI.muted);
+    addText(this, VIEW_W / 2, VIEW_H - 134, 'Click the orchard, then the mouse looks around', 'small', UI.muted);
+    addText(this, VIEW_W / 2, VIEW_H - 92, 'Phone: left thumb walks, right thumb looks', 'small', UI.muted);
+    addText(this, VIEW_W / 2, VIEW_H - 50, 'Controller: sticks, A sprints, X hoods', 'small', UI.muted);
 
     const kb = this.input.keyboard;
     kb?.on('keydown', (ev: KeyboardEvent) => {
+      // a key still held from the end screen repeats: only a fresh press counts
+      if (ev.repeat) return;
+      lastInput.device = 'keyboard';
       const k = ev.key;
       if (k === 'ArrowLeft' || k === 'a' || k === 'A') {
         pick(difficultyIndex() - 1);
@@ -53,7 +58,23 @@ export class TitleScene extends Phaser.Scene {
         segs.select(difficultyIndex());
       } else this.begin();
     });
-    this.input.once('pointerdown', () => this.begin());
+    this.input.once('pointerdown', (p: Phaser.Input.Pointer) => {
+      lastInput.device = p.wasTouch ? 'touch' : 'keyboard';
+      // a mouse click is the gesture that may capture the pointer, so look works from the first frame
+      const mouse = this.input.mouse;
+      if (!p.wasTouch && mouse && !mouse.locked) mouse.requestPointerLock();
+      this.begin();
+    });
+    onPadButton(this, (b) => {
+      lastInput.device = 'pad';
+      if (b === PAD.LEFT || b === PAD.LB) {
+        pick(difficultyIndex() - 1);
+        segs.select(difficultyIndex());
+      } else if (b === PAD.RIGHT || b === PAD.RB) {
+        pick(difficultyIndex() + 1);
+        segs.select(difficultyIndex());
+      } else if (b === PAD.A || b === PAD.START) this.begin();
+    }, 0);
     platform.report({ scene: 'title', score: 0, tick: 0, playerX: 0, playerY: 0 });
     platform.ready();
   }

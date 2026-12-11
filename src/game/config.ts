@@ -18,6 +18,10 @@ export const FOX_RADIUS = 0.45;
 /** Seconds of open moonlight before an owl dives, per terrace. */
 export const EXPOSURE_FILL = [3.4, 2.7, 2.3];
 export const DIVE_SECONDS = 1.5;
+/** Fraction of the dive after which the owl stops correcting its aim (0.85 of 1.5 s leaves 0.225 s). */
+export const DIVE_COMMIT = 0.85;
+/** A dive lands if the fox is this close to where the owl committed. */
+export const STRIKE_RADIUS = 1.9;
 export const STRIKE_GRACE = 2.6;
 /** Each firefly in the lantern makes the fox this much easier for owls to spot. */
 export const BRIGHTNESS_EXPOSURE = 0.035;
@@ -108,4 +112,5 @@ export const FONT_DISPLAY = 'Georgia, "Times New Roman", serif';
 export const FONT_UI = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 
 /** The type scale: five sizes, used everywhere. */
-export const TYPE = { display: 80, headline: 48, title: 34, body: 28, small: 24 };
+/** body and small were raised from 28/24 so phone text stays legible after the platform scales the 720x1080 view. */
+export const TYPE = { display: 80, headline: 52, title: 36, body: 32, small: 28 };

@@ -2,8 +2,9 @@ import Phaser from 'phaser';
 import { platform } from '../../platform/sdk';
 import { batFaces, foxFaces, gateFaces, owlFaces } from '../actors';
 import { OrchardAudio } from '../audio';
-import { FOV_Y, VIEW_H, VIEW_W } from '../config';
-import { Controls } from '../controls';
+import { FOV_Y, STRIKE_RADIUS, VIEW_H, VIEW_W } from '../config';
+import { Controls, hoodVerb, lastInput } from '../controls';
+import { padScene } from '../pad';
 import { Hud } from '../hud';
 import { Camera, clamp, lerp, v3 } from '../math3d';
 import type { Face } from '../meshes';
@@ -51,7 +52,7 @@ export class PlayScene extends Phaser.Scene {
   private frameAvg = 16;
 
   constructor() {
-    super('play');
+    super(padScene('play'));
   }
 
   create(): void {
@@ -111,6 +112,8 @@ export class PlayScene extends Phaser.Scene {
       end: (won) => this.onEnd(won),
     });
     this.hud.message('Walk into the fireflies ahead to fill the lantern', 4);
+    // touches lifted while the pause menu was open never reach this scene: start clean
+    this.events.on(Phaser.Scenes.Events.RESUME, () => this.controls.reset());
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.controls.destroy();
       this.audio.stopAmbience();
@@ -122,6 +125,7 @@ export class PlayScene extends Phaser.Scene {
     if (this.run.ended || !this.scene.isActive()) return;
     const mouse = this.input.mouse;
     if (mouse && mouse.locked) mouse.releasePointerLock();
+    this.controls.reset();
     this.scene.launch('pause');
     this.scene.pause();
   }
@@ -228,7 +232,7 @@ export class PlayScene extends Phaser.Scene {
     this.adaptQuality(delta);
     const run = this.run;
     const input = this.controls.read(dt);
-    run.hoodKey = this.controls.touchSeen ? 'Hood' : 'Space';
+    run.hoodKey = hoodVerb(lastInput.device);
     run.step(dt, input);
     this.audio.tick(dt, run.dawn);
 
@@ -361,11 +365,11 @@ export class PlayScene extends Phaser.Scene {
     const rings: Ring[] = [];
     for (const o of run.owls) {
       if (o.state !== 'dive') continue;
-      rings.push({ pos: v3(o.target.x, o.target.y - 0.65, o.target.z), radius: 1.7 - o.t * 0.6, color: 0xff5040, alpha: 0.35 + 0.25 * Math.sin(this.clock * 18) });
+      rings.push({ pos: v3(o.target.x, o.target.y - 0.65, o.target.z), radius: STRIKE_RADIUS - o.t * 0.6, color: 0xff5040, alpha: 0.55 + 0.3 * Math.sin(this.clock * 18) });
     }
     for (const p of run.pulses) {
       const e = clamp(p.t / 0.9, 0, 1);
-      rings.push({ pos: v3(p.pos.x, p.pos.y + 0.03, p.pos.z), radius: 0.4 + p.size * Math.sqrt(e), color: p.color, alpha: 0.7 * (1 - e) });
+      rings.push({ pos: v3(p.pos.x, p.pos.y + 0.03, p.pos.z), radius: 0.4 + p.size * Math.sqrt(e), color: p.color, alpha: 0.6 * (1 - e) });
     }
 
     this.view.render({
@@ -378,7 +382,7 @@ export class PlayScene extends Phaser.Scene {
       rings,
       blobs,
     });
-    this.hud.update(run, dt);
+    this.hud.update(run, dt, this.controls.touchSeen, lastInput.device === 'keyboard' && !this.controls.mouseLocked);
     this.controls.draw(fox.stamina, run.hoodMeter, run.hooded);
 
     this.tick++;

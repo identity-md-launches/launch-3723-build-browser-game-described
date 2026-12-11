@@ -82,10 +82,13 @@ Five sizes, used everywhere through `textStyle()` in `src/game/ui.ts`:
 | Role | Size | Face | Where |
 | --- | --- | --- | --- |
 | display | 80 | Georgia serif | game title |
-| headline | 48 | Georgia serif | end-screen headline, score, "Paused" |
-| title | 34, weight 600 | system UI sans | button labels, firefly count, dawn clock |
-| body | 28 | system UI sans | descriptions, end-screen stats, messages |
-| small | 24 | system UI sans | control hints, terrace line, exposure line, Sprint |
+| headline | 52 | Georgia serif | end-screen headline, score, "Paused" |
+| title | 36, weight 600 | system UI sans | button labels, firefly count, dawn clock |
+| body | 32 | system UI sans | tagline, objective, end-screen stats, messages |
+| small | 28 | system UI sans | control hints, terrace line, threat line, Sprint / Hood labels, mouse-look hint |
+
+body and small were raised from 28 / 24 in the revision so phone text stays legible after the
+platform scales the 720 x 1080 view (small is 15 CSS px at 390 x 844 and 10 CSS px at 844 x 390).
 
 The game uses only system fonts, so nothing is downloaded. Text renders at resolution 2 so it stays
 sharp when the canvas is scaled. No all-caps text, no letter-spacing changes, and no label above a heading.
@@ -102,26 +105,40 @@ sharp when the canvas is scaled. No all-caps text, no letter-spacing changes, an
   down and stops the event. Left / Right / A / D / 1 to 3 change it from the keyboard.
 - **HUD** (`src/game/hud.ts`):
   - A dawn bar along the top edge fills from night blue to dawn orange.
-  - Top left panel (300 x 140): `Fireflies n / goal`. It scales up briefly and turns red when
+  - Top left panel (336 x 162): `Fireflies n / goal`. It scales up briefly and turns red when
     the count drops, and turns gold once the goal is met. Below it are `Terrace n of 3` and "Lantern"
     with one pip per owl strike left (3 or 4).
   - Top right: `Dawn m:ss` (red under 30 s) and a 56 px pause button.
-  - Objective strip, centred at y 180 to 228: a navy panel with an amber tab and the next step in
+  - Objective strip, y 204 to 256: a navy panel with an amber tab and the next step in
     body size ("Catch 6 fireflies to light the ramp lamp", "Bring the light to the ramp lamp (right)",
     "Climb the ramp to terrace 2", "Bring 16 fireflies to the greenhouse").
-  - Bottom left panel (360 x 168): Sprint and Hood meters with labels, then the threat line, then
-    the exposure meter (red above 60 %). The threat line reads, in priority order: owl diving, bat
+  - Meters panel (400 x 168): Sprint and Hood meters with labels, then the threat line, then
+    the exposure meter (red above 60 %). With a keyboard or controller it sits bottom left (y 884).
+    Once touch controls show it moves under the top panels (y 276), so the left thumb on the move
+    stick never covers it.
+  - Mouse-look hint: "Click the orchard to look with the mouse", centred above the meters panel,
+    shown only while a keyboard player has not captured the pointer. The threat line reads, in priority order: owl diving, bat
     chasing, moonlight, hooded in moonlight, or shadow. Every state is given in words as well as colour.
-  - Centre messages and teaching tips fade out on a panel at y 300.
+  - Centre messages and teaching tips fade out on a panel at y 344 (y 500 on touch, below the meters).
   - Full-screen flashes for a strike, a theft and a lit lamp.
-- **Touch controls** (`src/game/controls.ts`): they appear after the first touch. A floating stick sits
+- **Ground rings** (`Renderer.outline`): catch, theft, lamp and strike pulses, and the red owl
+  target marker, are stroked rings on the ground (a soft wide stroke under a thin bright one,
+  thicker when near), never filled discs.
+- **Controller** (`src/game/pad.ts`, Phaser's gamepad plugin turned on per scene): left stick or
+  d-pad moves, right stick looks, A / RT / L3 sprint, X / Y / LB / RB hood, Start or Back pauses.
+  Title: d-pad or LB / RB picks difficulty, A or Start plays. Pause: A, B or Start resumes. End
+  screen: A or Start plays again, B or Back goes to the title. A button already held when a screen
+  opens is ignored until it is released.
+- **Touch controls** (`src/game/controls.ts`): they appear after the first touch (or at once when
+  the run was started by a tap). Pausing clears every held touch, so nothing sticks after Resume. A floating stick sits
   where the left thumb lands (76 px ring, 70 px travel). The right half of the screen drags to look.
   The sprint button is a 128 px circle whose ring shows stamina. The Hood button is a 112 px circle
   at (458, 968). Its ring shows the hood meter, and it fills deep blue while the hood is shut.
 - **Screens**:
-  - Title: the name, a one-line description, the difficulty segments with a one-line summary,
-    Play and the control hints.
-  - Pause: a 0.9-alpha overlay on the frozen run with the difficulty, Resume, Restart run, Title
+  - Title: the name with the tagline "Catch fireflies. Keep to the shadows." under it, the fox and
+    its lantern in the clear middle, the difficulty segments with a one-line summary, Play and four
+    control-hint lines (keyboard, mouse, phone, controller).
+  - Pause: a 0.96-alpha overlay on the frozen run with the difficulty, Resume, Restart run, Title
     screen and a "Reduce motion: On / Off" toggle (also the M key), with a one-line note on what it changes.
   - End screen: a win or lose headline with the difficulty, the score, stats (fireflies, terrace,
     lamps, strikes, bat thefts, golden fireflies), a tip that fits how the run ended, Play again
@@ -133,16 +150,19 @@ sharp when the canvas is scaled. No all-caps text, no letter-spacing changes, an
 Panels sit 24 px from the canvas edges, with 16 px corner radius and 14 to 16 px padding. Buttons
 are 340 px wide on the title and end screens and 420 px in the pause menu, so "Reduce motion: Off"
 fits with room to spare. Pause buttons are stacked 96 px apart, from y 520 to 808. The title screen keeps its type in the
-top 330 px and its controls in the bottom 460 px: the segments at y 656, their summary at 718,
-Play at 810, and hints from 890 to 1022. The middle is left for the fox and its lantern.
+top 300 px and its controls in the bottom 430 px: the segments at y 680, their summary at 740,
+Play at 820, and hints from 904 to 1030. The backdrop camera looks down 0.3 rad so the fox and its
+lantern stand in the clear middle band. End-screen keys: Enter or Space plays again, Esc or T
+goes to the title; auto-repeats and keys held from the run are ignored.
 
 ## Responsive behaviour
 
 The canvas keeps its 2:3 portrait shape and scales to fit. At 390 x 844 it fills the width and
 adds bars above and below. At 1440 x 900 it fills the height with side bars, as the platform's
-`Scale.FIT` does. At 390 wide the 24 px small size shows at about 13 CSS px and the 76 px button at
+`Scale.FIT` does. At 390 wide the 28 px small size shows at about 15 CSS px and the 76 px button at
 about 41 CSS px. The Play button, title and one-line description are all on the first screen at 320,
 390 and 1440 wide. Touch, mouse and keyboard all work at every size. At 844 x 390 (a phone on its side) the canvas
 fills the height at a scale of 0.36, with bars at the sides. The HUD panels, the Hood and Sprint
 buttons and the pause button all stay inside the canvas, so nothing is cut off at 1280 x 720,
-390 x 844 or 844 x 390. This was checked in screenshots for this stage.
+390 x 844 or 844 x 390. This was checked again in screenshots after the revision (headless Chromium, 1280 x 720 and
+touch at 390 x 844 and 844 x 390).

@@ -434,7 +434,33 @@ export class Renderer {
         this.ring(g, cam, v3(L.pos.x, base + 0.05, L.pos.z), r, warm, 0.042 * L.intensity * (1 - f.dawn * 0.7), 24);
       }
     }
-    for (const r of f.rings) this.ring(g, cam, r.pos, r.radius, r.color, r.alpha, 18);
+    for (const r of f.rings) this.outline(g, cam, r.pos, r.radius, r.color, r.alpha, 28);
+  }
+
+  /** An expanding ring of light: a soft wide stroke under a thin bright one, never a filled disc. */
+  private outline(g: Phaser.GameObjects.Graphics, cam: Camera, c: V3, r: number, color: number, alpha: number, sides: number): void {
+    const pts: V3[] = [];
+    for (let i = 0; i < sides; i++) {
+      const a = (i / sides) * Math.PI * 2;
+      pts.push(v3(c.x + Math.cos(a) * r, c.y, c.z + Math.sin(a) * r));
+    }
+    const xs: number[] = [];
+    const ys: number[] = [];
+    const depth = this.project(pts, cam, xs, ys);
+    if (depth < 0) return;
+    // nearer rings get a thicker line, as a ribbon of light on the ground would
+    const w = clamp(60 / Math.max(depth, 3), 2, 9);
+    const path = () => {
+      g.beginPath();
+      g.moveTo(xs[0], ys[0]);
+      for (let i = 1; i < xs.length; i++) g.lineTo(xs[i], ys[i]);
+      g.closePath();
+      g.strokePath();
+    };
+    g.lineStyle(w * 2.6, color, alpha * 0.22);
+    path();
+    g.lineStyle(w, color, alpha);
+    path();
   }
 
   private ring(g: Phaser.GameObjects.Graphics, cam: Camera, c: V3, r: number, color: number, alpha: number, sides: number): void {

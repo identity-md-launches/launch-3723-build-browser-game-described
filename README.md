@@ -14,13 +14,14 @@ image, model, font or audio files.
 
 ## How to play
 
-| | Keyboard and mouse | Touch |
-| --- | --- | --- |
-| Move | WASD or arrow keys | left thumb (floating stick) |
-| Look | move the mouse (click to lock the pointer, or drag); Q / E turn | drag with the right thumb |
-| Sprint | Shift (short burst, refills) | Sprint button |
-| Hood the lantern | Space or H (toggle) | Hood button |
-| Pause | P or Esc | pause button, top right |
+| | Keyboard and mouse | Touch | Controller |
+| --- | --- | --- | --- |
+| Move | WASD or arrow keys | left thumb (floating stick) | left stick or d-pad |
+| Look | move the mouse (clicking Play or the orchard captures the pointer; or drag); Q / E turn | drag with the right thumb | right stick |
+| Sprint | Shift (short burst, refills) | Sprint button | A, RT or L3 |
+| Hood the lantern | Space or H (toggle) | Hood button | X, Y, LB or RB |
+| Pause | P or Esc | pause button, top right | Start or Back |
+| Play again (end screen) | Enter or Space; Esc for the title | Play again button | A or Start; B for the title |
 | Reduce motion | M in the pause menu | "Reduce motion" button in the pause menu |
 
 The actions are also declared in `gameDefinition.actions` (`src/game/index.ts`). Each one does what it says.
@@ -142,6 +143,72 @@ are inline SVG data URIs, so no image file is added.
   "Paused". The buttons are 420 px wide so the longest label fits.
 - **No items.** `src/game/items.json` is `{ "items": [] }`. No file calls `kit.owns`, there is no
   `resume()` or preview, and nothing is sold, priced, locked or promised.
+
+## Revision (review findings)
+
+What changed in answer to the review, all inside `src/game/`:
+
+- **Owls lead their dive** (`run.ts`, `config.ts` `DIVE_COMMIT`, `STRIKE_RADIUS`). The owl aims at
+  where the fox will be when it lands (fox position plus smoothed velocity times the time left) and
+  stops correcting only at 85 % of the 1.5 s dive, with a 1.9 m strike radius. Crossing open
+  moonlight in a straight line, walking or sprinting, is now struck; only reaching shade or a late
+  change of direction (a sideways sprint) escapes. A dodge in the open leaves exposure at 0.6, so
+  the next dive follows soon.
+- **End screen** (`GameOverScene.ts`): only a fresh Enter or Space plays again (Esc or T for the
+  title). Auto-repeats and keys still held from the run are ignored, and input arms after 0.6 s.
+  The title screen ignores auto-repeats too.
+- **Controller** (`pad.ts`): every scene turns on Phaser's gamepad plugin in its own settings.
+  See the controls table.
+- **Touch after pause** (`controls.ts` `reset()`): pausing and resuming forget held touches, so a
+  thumb lifted during the pause menu no longer leaves the stick or Sprint held.
+- **Mouse look**: clicking Play captures the pointer, as does clicking Resume. While it is not
+  captured, the HUD says "Click the orchard to look with the mouse".
+- **Ground rings** (`renderer.ts` `outline`): catch pulses and the owl marker are stroked rings,
+  not filled discs.
+- **Scattered fireflies** land on flat ground of any terrace within one step of the fox, so a
+  strike on a ramp no longer deletes them.
+- **Type and layout**: body 32 and small 28 (were 28 / 24). On touch the meters panel moves under
+  the top panels, where the move stick cannot cover it. The title puts the tagline under the name,
+  drops the two-line description and frames the fox above the difficulty row.
+
+## Validation (revision)
+
+Run on this machine after the last source change:
+
+- `npx tsc --noEmit -p .`: no errors. `npm run build` then `node tools/share-meta.mjs`: both succeed.
+- Owl simulation (scratch script bundling `run.ts` and `world.ts` with esbuild, stepped at 60 Hz;
+  fox in open ground with exposure forced to 0.99, 24 headings x 3 difficulties = 72 dives each):
+  walking straight, 28 strikes, 34 escapes by reaching shade, **0 misses in the open** (before the
+  fix: 0 strikes). Sprinting straight: 27 strikes, 37 shade escapes, 0 open misses. Standing
+  still: 57 strikes. A sideways sprint in the last 0.3 s of the dive: 13 strikes, 17 open dodges, 32 shade.
+- Run length: a greedy bot that ignores shade now loses to owl strikes in 30 to 50 s on every
+  difficulty (it won 6 of 6 before). A shade-seeking bot without path finding got stuck on walls
+  and never hooded against bats, so it gives no usable run times. The run length is therefore not
+  measured. Crossing open ground now costs strikes, so runs are longer than the 50 to 100 s that
+  were measured before. The night lengths are unchanged.
+- Browser (Playwright 1.x, headless Chromium with SwiftShader, on `vite preview` of `dist/`):
+  - 1280 x 720 keyboard: Enter starts the run, holding W moves the fox, P opens the pause menu.
+    Screenshots of title, play and pause: nothing overlaps and nothing is cut off.
+  - 390 x 844 and 844 x 390 touch: a tap on Play starts, the stick moves the fox (playerY -6 to
+    -5.32). With the stick held, a second finger tapped pause, both fingers lifted, then Resume was
+    tapped: playerY stayed at -5.07 for the next 2 s (before the fix the fox walked on).
+    The meters panel sits under the top panels, clear of the stick.
+  - Controller: a standard-mapping pad stubbed through the page's gamepad list. A pressed on the
+    title starts the run, and the left stick forward moves the fox (playerY -6 to -5.48 in 10 frames).
+  - No page errors and no failed requests.
+  - Not exercised in the browser: the end screen with a held key. The fix is in the key handler
+    (`ev.repeat` and keys held on entry are ignored) and was checked by reading the code.
+- Design probe (`taste.mjs --out test/scratch/taste`, Playwright from outside the repository): all
+  16 checks pass (render, layout, targets, contrast, casing, tracking, eyebrows, type-sizes,
+  type-faces, glyphs, slogans, repetition, copy-budget, chrome, motion, share). The 390 screenshot
+  shows the title, tagline, fox, difficulty and Play on the first screen.
+- Better Interface, re-checked for the changed parts: accessibility (larger type; each threat
+  given in words; controller added as an input), layout (meters moved off the thumb zone on touch;
+  toast moved below the objective), writing (the tagline pairs with the title; the mouse-look
+  direction is next to the control it explains), typography (still five sizes, two faces), colour
+  (unchanged tokens), UI (rings stroked; end screen waits for a deliberate press).
+- Frame rate was not measured here: SwiftShader software rendering runs at a few frames per
+  second. The renderer, quality levels and draw budget did not change, apart from the ring stroke.
 
 ## Validation (stage 3 build)
 

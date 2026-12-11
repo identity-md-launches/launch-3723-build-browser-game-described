@@ -2,9 +2,21 @@
 // Keyboard: WASD or arrows move, Q/E turn, Shift sprints, Space (or H) hoods the lantern, P or Esc pauses.
 // Mouse: drag (or move while the pointer is locked) to look.
 // Touch: left thumb is a floating stick, right thumb drags to look, buttons sprint and hood.
+// Controller: left stick or d-pad moves, right stick looks, A or RT sprints, X/Y/LB/RB hood, Start pauses.
 import Phaser from 'phaser';
 import { UI, VIEW_H, VIEW_W } from './config';
+import { PAD, deadZone, firstPad, onPadButton, padPressed } from './pad';
 import { textStyle } from './ui';
+
+export type Device = 'keyboard' | 'touch' | 'pad';
+
+/** The device the player last used, kept across scenes so the HUD names the right control. */
+export const lastInput: { device: Device } = { device: 'keyboard' };
+
+/** How the HUD and tips tell the player to hood the lantern on each device. */
+export function hoodVerb(device: Device): string {
+  return device === 'touch' ? 'tap Hood' : device === 'pad' ? 'press X' : 'press Space';
+}
 
 export interface ControlState {
   moveX: number;
@@ -34,7 +46,7 @@ export class Controls {
   private sprintId = -1;
   private lookAccX = 0;
   private lookAccY = 0;
-  touchSeen = false;
+  touchSeen = lastInput.device === 'touch';
   private gfx: Phaser.GameObjects.Graphics;
   private sprintLabel: Phaser.GameObjects.Text;
   private hoodLabel: Phaser.GameObjects.Text;
@@ -64,7 +76,13 @@ export class Controls {
       kb.on('keydown-H', () => (this.hoodPress = true));
       kb.on('keydown-P', () => this.onPause());
       kb.on('keydown-ESC', () => this.onPause());
+      kb.on('keydown', () => (lastInput.device = 'keyboard'));
     }
+    onPadButton(scene, (b) => {
+      lastInput.device = 'pad';
+      if (b === PAD.START || b === PAD.BACK) this.onPause();
+      else if (b === PAD.X || b === PAD.Y || b === PAD.LB || b === PAD.RB) this.hoodPress = true;
+    });
     scene.input.addPointer(2);
     scene.input.on('pointerdown', this.down, this);
     scene.input.on('pointermove', this.move, this);
@@ -101,7 +119,10 @@ export class Controls {
       this.onPause();
       return;
     }
-    if (p.wasTouch) this.touchSeen = true;
+    if (p.wasTouch) {
+      this.touchSeen = true;
+      lastInput.device = 'touch';
+    } else lastInput.device = 'keyboard';
     if (p.wasTouch && this.inHood(p)) {
       this.hoodPress = true;
       return;
@@ -162,6 +183,27 @@ export class Controls {
     if (p.id === this.sprintId) this.sprintId = -1;
   }
 
+  /** True while the mouse pointer is captured for looking. */
+  get mouseLocked(): boolean {
+    const mouse = this.scene.input.mouse;
+    return mouse ? mouse.locked : false;
+  }
+
+  /**
+   * Forget every held touch. A paused scene receives no pointerup, so a thumb lifted
+   * while the pause menu is open would otherwise leave the stick or sprint held.
+   */
+  reset(): void {
+    this.stickId = -1;
+    this.stickX = 0;
+    this.stickY = 0;
+    this.lookId = -1;
+    this.sprintId = -1;
+    this.hoodPress = false;
+    this.lookAccX = 0;
+    this.lookAccY = 0;
+  }
+
   read(dt: number): ControlState {
     let mx = 0;
     let my = 0;
@@ -181,6 +223,26 @@ export class Controls {
       mx += this.stickX;
       my -= this.stickY;
     }
+    const pad = firstPad(this.scene);
+    if (pad) {
+      const lx = deadZone(pad.leftStick.x);
+      const ly = deadZone(pad.leftStick.y);
+      const rx = deadZone(pad.rightStick.x, 0.15);
+      const ry = deadZone(pad.rightStick.y, 0.15);
+      let dx = 0;
+      let dy = 0;
+      if (padPressed(pad, PAD.LEFT)) dx -= 1;
+      if (padPressed(pad, PAD.RIGHT)) dx += 1;
+      if (padPressed(pad, PAD.UP)) dy += 1;
+      if (padPressed(pad, PAD.DOWN)) dy -= 1;
+      const padSprint = padPressed(pad, PAD.A) || padPressed(pad, PAD.RT) || padPressed(pad, PAD.L3);
+      if (lx !== 0 || ly !== 0 || rx !== 0 || ry !== 0 || dx !== 0 || dy !== 0 || padSprint) lastInput.device = 'pad';
+      mx += lx + dx;
+      my += -ly + dy;
+      this.lookAccX += rx * 2.6 * dt;
+      this.lookAccY += ry * 1.4 * dt;
+      if (padSprint) sprint = true;
+    }
     const l = Math.hypot(mx, my);
     if (l > 1) {
       mx /= l;
@@ -197,6 +259,7 @@ export class Controls {
   draw(stamina: number, hoodMeter: number, hooded: boolean): void {
     const g = this.gfx;
     g.clear();
+    if (lastInput.device === 'touch') this.touchSeen = true;
     this.sprintLabel.setVisible(this.touchSeen);
     this.hoodLabel.setVisible(this.touchSeen);
     if (!this.touchSeen) return;
