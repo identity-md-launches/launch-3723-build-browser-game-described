@@ -21,6 +21,7 @@ image, model, font or audio files.
 | Sprint | Shift (short burst, refills) | Sprint button |
 | Hood the lantern | Space or H (toggle) | Hood button |
 | Pause | P or Esc | pause button, top right |
+| Reduce motion | M in the pause menu | "Reduce motion" button in the pause menu |
 
 The actions are also declared in `gameDefinition.actions` (`src/game/index.ts`). Each one does what it says.
 
@@ -115,9 +116,103 @@ are inline SVG data URIs, so no image file is added.
 | `run.ts` | one run: movement, fireflies, golden fireflies, owls, exposure, hood, bats, ramp lamps, tips, strikes, dawn, win and loss |
 | `controls.ts` | keyboard, mouse and touch through Phaser input |
 | `hud.ts`, `ui.ts` | HUD, buttons, text styles |
-| `audio.ts` | synthesised wind, crickets, hoots, pickup bell, golden chord, hood click, bat chitter, theft, lamp arpeggio, screech, strike, fanfares |
+| `audio.ts` | synthesised wind, crickets, hoots, pickup bell, golden chord, hood click, bat chitter, theft, lamp arpeggio, screech, strike, wing whoosh, footsteps, fanfares |
+| `settings.ts` | difficulty, reduced motion and the adaptive quality level (session only, nothing stored) |
+| `items.json` | `{ "items": [] }`: this game has no items. Nothing is sold, priced or locked. |
 | `backdrop.ts`, `shared.ts` | orbiting orchard behind menus; the shared world |
 | `scenes/` | Title, Play, Pause, GameOver |
+
+## Stage 3 (finish): what changed
+
+- **Look.** Static surfaces get position-hashed grain (`grainAt`, `src/game/renderer.ts`), so turf,
+  bark, leaves and stone read as material. There are soft contact shadows under the fox, the owls
+  (they tighten as an owl comes down) and nearby bats. Every tree crown sways in a gusting wind.
+  Pale pollen motes drift around the fox. A shooting star crosses the night sky now and then. The
+  dawn glow grows on the horizon opposite the moon, and the sun's rim shows in the last 15 % of the night.
+- **Effects on every event** (`PlayScene.burst`): sparks on a catch (gold for golden fireflies),
+  a wisp or flare on the hood, amber on a bat theft, a burst at a lit lamp, feathers and embers
+  on an owl strike, a gold fountain from the greenhouse on a win, a fading wisp on a loss, and dust at
+  each sprinting stride. Each also has a sound. New sounds: footsteps on grass (crisper when
+  sprinting), and a wing whoosh when an owl strikes or pulls up.
+- **Comfort and speed.** "Reduce motion" in the pause menu (or M) removes camera shake, the strike
+  flicker and shooting stars, calms the wind and the motes, and halves the particles. The quality
+  level adapts to the frame time: it drops a level after 2 s over 40 ms per frame and climbs back
+  after 6 s under 22 ms. The levels set the draw distance, mist, pool rings, motes and the particle cap.
+- **Pause menu.** The overlay is darker (0.9) so the HUD no longer shows through behind
+  "Paused". The buttons are 420 px wide so the longest label fits.
+- **No items.** `src/game/items.json` is `{ "items": [] }`. No file calls `kit.owns`, there is no
+  `resume()` or preview, and nothing is sold, priced, locked or promised.
+
+## Validation (stage 3 build)
+
+Run on this machine after the last source change:
+
+- `npx tsc --noEmit -p .`: no errors.
+- `npm run build` then `node tools/share-meta.mjs`: both succeed. Output is `dist/index.html`,
+  `dist/assets/index-B0tM7aQa.js` (1.70 MB, 413 kB gzip, mostly Phaser) and
+  `dist/assets/index-Ddii4qzD.css`. Asset URLs are relative (`./assets/...`). The head has a
+  title, description, og:title, og:image and favicon. `dist/` is 1.7 MB.
+- Source scan of `src/game` for page globals, `any`, `as unknown`, `eval`, `new Function`,
+  character-code or base64 strings, URLs, `kit.owns`, `resume()` and `preview`, and for computed
+  member lookups (`x['...']`): no matches.
+- Geometry: the world has 190 props, 3,704 faces and 4,824 triangles, plus 2,560 ground triangles
+  and 1,552 moon-shadow triangles. That is about 8,900 before the fox, owls and bats. 2,781 faces sway.
+- Headless logic test (`Run` and `World` bundled with esbuild and stepped at 30 Hz in Node):
+  - An idle fox loses to owls: Gentle in 31.2 s, Standard in 20.4 s and Hard in 18.5 s.
+  - A scripted bot played three runs per difficulty. It won Gentle 3 of 3 (62 to 68 s),
+    Standard 3 of 3 (66 to 75 s) and Hard 2 of 3 (76 and 96 s). It lost one Hard run to owls on
+    terrace 3.
+  - Every event that drives an effect fired: pickup, hood, bat chase, steal, lamp, screech, strike,
+    escaped, terrace, win and lose.
+- Browser (Playwright 1.x driving this machine's headless Chromium build, run on the built `dist/`):
+  - 1280 x 720, keyboard and mouse: Enter starts the run, and W with Shift moves the fox (z -6 to
+    -5.4). A mouse drag plus D strafes it. P pauses and the frame tick holds (36, then 36 after 2.5 s).
+    Escape resumes the play scene.
+  - Pause menu: clicking "Reduce motion" switches it to On, and M switches it back to Off. Both
+    were confirmed in screenshots.
+  - 390 x 844, touch: a tap starts the run. A drag on the left half moves the fox (z -6 to -4.96).
+    The Hood and Sprint buttons show and clear the bottom panel.
+  - 1280 x 720, 390 x 844 and 844 x 390: screenshots of the title, play and pause screens. The HUD,
+    messages, buttons and the pause button are all inside the canvas, with no overlap and nothing cut off.
+  - No page errors, no console errors and no requests outside the local server, at all three sizes.
+- Design probe (`node .imd/reads/skills/design-critic/scripts/taste.mjs --out test/scratch/taste`,
+  with `IMD_PLAYWRIGHT` pointing at a scratch wrapper that launches this machine's Chromium): all
+  16 checks pass (render, layout, targets, contrast, casing, tracking, eyebrows, type-sizes,
+  type-faces, glyphs, slogans, repetition, copy-budget, chrome, motion, share). The 390
+  screenshot shows the title, the one-line description, the difficulty choice and Play on the first
+  screen.
+
+### Better Interface review (stage 3)
+
+Coverage: the six domains, checked against the source and against the screenshots above.
+
+- Layout: found and fixed: "Reduce motion: Off" nearly filled the 340 px pause button. The
+  pause buttons are now 420 px (`src/game/scenes/PauseScene.ts:17`). The HUD panels stay clear of
+  the Hood and Sprint buttons at 390 x 844 and 844 x 390.
+- Colour and contrast: found and fixed: at 0.72 the pause overlay let the HUD text show through
+  behind "Paused". It is now 0.9 (`src/game/scenes/PauseScene.ts:13`).
+- Accessibility: reduced motion is new. It is a labelled button with its state in words, it has a
+  key (M), and a line under it says what it changes (`src/game/scenes/PauseScene.ts:21`). The game
+  cannot read the system's `prefers-reduced-motion`, because the rules forbid page globals.
+- Writing: the new note is plain and short ("No shake or flicker, calmer wind. M toggles it").
+- Typography: no new sizes. The pause additions use `small` and the button style, so the scale
+  stays at five sizes.
+- UI: every event has motion, light and sound (see "Stage 3" above).
+
+### Stage 3 limitations
+
+- **Frame rate was not measurable here.** This machine's headless Chromium draws every WebGL Phaser
+  page at about 1 to 1.3 frames a second, the title screen included. A bare WebGL clear runs at 59. A
+  CPU profile showed the game's own work at 2.5 to 7 ms a frame. Over 9 s of the 10 s profile sat in
+  native code (software GPU rasterisation). Removing any one render layer (glows and mist, the pool,
+  the solids, the ground and sky) did not change the rate. So 30 frames a second at 1280 x 720 on a
+  mid-range laptop is not measured. The adaptive quality level is the safeguard.
+- Because of that rate, no full run was played in the browser. Win, loss, lamps and every event
+  were checked in the headless logic test. The end screen was not re-shot in this stage, and its
+  code did not change.
+- Sound was checked in the code only (each event calls a synthesised sound, and the wind and
+  crickets bed starts with the run). It was not listened to.
+- Controller input is still not supported (the platform's Phaser config has no gamepad plugin).
 
 ## Validation (stage 2 build)
 

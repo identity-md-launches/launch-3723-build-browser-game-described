@@ -47,6 +47,7 @@ export class Backdrop {
       light: { pos: lantern, radius: this.atGreenhouse ? 16 : 9, intensity: 1 },
       dynamic: foxFaces(f, heading, 0, 0, 1, false),
       glows,
+      blobs: [],
       rings: [],
     });
   }

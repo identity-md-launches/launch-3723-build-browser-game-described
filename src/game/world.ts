@@ -322,9 +322,13 @@ export class World {
     const top = v3(x, y + trunkH + r * 0.55, z);
     const faces: Face[] = [];
     faces.push(...prism(x, z, y, y + trunkH + 0.4, 0.24 * size, 5, PALETTE.trunk));
-    faces.push(...canopy(top, r, [PALETTE.leaf, PALETTE.leafDeep, PALETTE.leafLight, PALETTE.leaf], this.rng));
+    const crown = canopy(top, r, [PALETTE.leaf, PALETTE.leafDeep, PALETTE.leafLight, PALETTE.leaf], this.rng);
     const apples = 3 + Math.floor(this.rng() * 3);
-    for (let i = 0; i < apples; i++) faces.push(apple(top, r, this.rng() * Math.PI * 2, (this.rng() - 0.5) * 0.6));
+    for (let i = 0; i < apples; i++) crown.push(apple(top, r, this.rng() * Math.PI * 2, (this.rng() - 0.5) * 0.6));
+    // the whole crown sways together in the wind, each tree on its own beat
+    const phase = x * 0.31 + z * 0.17;
+    for (const f of crown) f.sway = phase;
+    faces.push(...crown);
     this.addProp(faces, top, r + 2);
     this.treeTops[terrace].push(v3(top.x, top.y + r * 0.3, top.z));
     this.circles.push({ x, z, r: 0.3 * size });
@@ -356,6 +360,7 @@ export class World {
         const r = 2.6 + this.rng() * 1.2;
         const top = v3(x, y + r * 1.4, z);
         const faces = canopy(top, r, [PALETTE.leafDeep, PALETTE.leaf], this.rng, 5);
+        for (const f of faces) f.sway = z * 0.23 + side;
         faces.push(...prism(x, z, y, y + r, 0.3, 4, PALETTE.trunk));
         this.addProp(faces, top, r + 1.5);
       }

@@ -7,10 +7,27 @@ import { Controls } from '../controls';
 import { Hud } from '../hud';
 import { Camera, clamp, lerp, v3 } from '../math3d';
 import type { Face } from '../meshes';
-import { Renderer, type Glow, type Ring } from '../renderer';
+import { Renderer, type Blob, type Glow, type Ring } from '../renderer';
 import { Run } from '../run';
 import { getWorld, type RunResult } from '../shared';
-import { DOOR, LAMPS, RAMPS } from '../world';
+import { qualityLevel, reducedMotion, setQualityLevel } from '../settings';
+import { DOOR, LAMPS, RAMPS, heightAt } from '../world';
+import type { V3 } from '../math3d';
+
+/** A spark, feather, petal or puff of dust: drawn as a glow, moved by simple physics. */
+interface Particle {
+  pos: V3;
+  vel: V3;
+  life: number;
+  max: number;
+  size: number;
+  color: number;
+  gravity: number;
+  /** Feathers and dust drift sideways as they fall. */
+  flutter: number;
+}
+
+const MAX_PARTICLES = [70, 120, 180];
 
 const TERRACE_NOTES = ['', 'Terrace 2: more owls and bats, fewer shadows', 'Terrace 3: the greenhouse is at the top'];
 
@@ -25,6 +42,13 @@ export class PlayScene extends Phaser.Scene {
   private clock = 0;
   private shake = 0;
   private endTimer = -1;
+  private particles: Particle[] = [];
+  private motes: V3[] = [];
+  private lastStep = 0;
+  private dustTimer = 0;
+  private slowTime = 0;
+  private fastTime = 0;
+  private frameAvg = 16;
 
   constructor() {
     super('play');
@@ -35,6 +59,9 @@ export class PlayScene extends Phaser.Scene {
     this.clock = 0;
     this.shake = 0;
     this.endTimer = -1;
+    this.particles = [];
+    this.motes = [];
+    this.lastStep = 0;
     const world = getWorld();
     this.view = new Renderer(this, world);
     this.hud = new Hud(this);
@@ -45,23 +72,40 @@ export class PlayScene extends Phaser.Scene {
       pickup: (n, golden) => {
         this.audio.pickup(n);
         if (golden) this.audio.golden();
+        this.burst(this.run.lanternPos(), golden ? 22 : 10, golden ? 0xffd040 : 0xd8ff7a, 2.2, 0.6, 0.3);
       },
-      hood: (closed) => this.audio.hood(closed),
+      hood: (closed) => {
+        this.audio.hood(closed);
+        this.burst(this.run.lanternPos(), closed ? 6 : 8, closed ? 0x8a8070 : 0xffc070, closed ? 0.8 : 1.6, 0.5, closed ? -0.6 : 0.2);
+      },
       batChase: () => this.audio.batChase(),
       steal: () => {
         this.audio.steal();
-        this.shake = Math.max(this.shake, 0.18);
+        this.addShake(0.18);
+        this.burst(this.run.lanternPos(), 9, 0xffb040, 2.6, 0.5, 0.5);
       },
-      lamp: () => this.audio.lamp(),
+      lamp: (i) => {
+        this.audio.lamp();
+        const p = LAMPS[i];
+        if (p) this.burst(v3(p.x, p.y + 2.9, p.z), 30, 0xffd28a, 3.4, 1.1, 1.2);
+      },
       screech: () => {
         this.audio.screech();
         this.hud.message('An owl dives! Get into shadow');
       },
       strike: () => {
         this.audio.strike();
-        this.shake = 0.4;
+        this.audio.whoosh();
+        this.addShake(0.4);
+        const at = this.run.fox.pos;
+        // feathers drift down and the scattered fireflies fly off
+        this.burst(v3(at.x, at.y + 1.4, at.z), 14, 0xd8c8b0, 2.4, 2.2, 1.5, 0.35);
+        this.burst(this.run.lanternPos(), 14, 0xff7a50, 3.4, 0.8, 0.6);
       },
-      escaped: () => this.hud.message('The owl missed you', 1.6),
+      escaped: () => {
+        this.audio.whoosh();
+        this.hud.message('The owl missed you', 1.6);
+      },
       terrace: (i) => this.hud.message(TERRACE_NOTES[i] ?? ''),
       message: (t, s) => this.hud.message(t, s),
       end: (won) => this.onEnd(won),
@@ -82,8 +126,97 @@ export class PlayScene extends Phaser.Scene {
     this.scene.pause();
   }
 
+  private addShake(seconds: number): void {
+    if (!reducedMotion()) this.shake = Math.max(this.shake, seconds);
+  }
+
+  /** Throw a burst of particles from a point. Reduced motion and lower quality throw fewer. */
+  private burst(at: V3, count: number, color: number, speed: number, life: number, up: number, gravity = 3): void {
+    const scale = (reducedMotion() ? 0.5 : 1) * (qualityLevel() === 0 ? 0.6 : 1);
+    const n = Math.max(1, Math.round(count * scale));
+    const cap = MAX_PARTICLES[qualityLevel()];
+    for (let i = 0; i < n; i++) {
+      if (this.particles.length >= cap) this.particles.shift();
+      const a = Math.random() * Math.PI * 2;
+      const s = speed * (0.4 + Math.random() * 0.6);
+      const vel = v3(Math.cos(a) * s, up + Math.random() * speed * 0.6, Math.sin(a) * s);
+      const max = life * (0.7 + Math.random() * 0.6);
+      this.particles.push({ pos: v3(at.x, at.y, at.z), vel, life: max, max, size: 0.16 + Math.random() * 0.14, color, gravity, flutter: gravity < 1 ? 1 : 0 });
+    }
+  }
+
+  private stepParticles(dt: number, glows: Glow[]): void {
+    const keep: Particle[] = [];
+    for (const p of this.particles) {
+      p.life -= dt;
+      if (p.life <= 0) continue;
+      p.vel.y -= p.gravity * dt;
+      const drag = p.flutter > 0 ? Math.exp(-2.5 * dt) : Math.exp(-0.8 * dt);
+      p.vel.x *= drag;
+      p.vel.z *= drag;
+      if (p.flutter > 0) p.vel.y = Math.max(p.vel.y, -0.9);
+      p.pos.x += (p.vel.x + (p.flutter > 0 ? Math.sin(p.life * 7 + p.max * 13) * 0.8 : 0)) * dt;
+      p.pos.y += p.vel.y * dt;
+      p.pos.z += p.vel.z * dt;
+      const floor = heightAt(p.pos.x, p.pos.z) + 0.05;
+      if (p.pos.y < floor) {
+        p.pos.y = floor;
+        p.vel.y = 0;
+      }
+      const k = p.life / p.max;
+      glows.push({ pos: p.pos, size: p.size * (0.6 + 0.4 * k), color: p.color, alpha: Math.min(1, k * 1.4) });
+      keep.push(p);
+    }
+    this.particles = keep;
+  }
+
+  /** Pale motes of pollen and mist hang in the air around the camera and drift on the wind. */
+  private stepMotes(dt: number, centre: V3, glows: Glow[], dawn: number): void {
+    const want = [12, 22, 32][qualityLevel()];
+    while (this.motes.length < want) this.motes.push(v3(centre.x + (Math.random() - 0.5) * 30, centre.y + Math.random() * 4, centre.z + (Math.random() - 0.5) * 30));
+    if (this.motes.length > want) this.motes.length = want;
+    const drift = reducedMotion() ? 0.2 : 0.6;
+    for (let i = 0; i < this.motes.length; i++) {
+      const m = this.motes[i];
+      m.x += (0.5 + Math.sin(this.clock * 0.3 + i)) * drift * dt;
+      m.y += Math.sin(this.clock * 0.7 + i * 1.3) * 0.15 * dt;
+      m.z += Math.cos(this.clock * 0.2 + i * 0.7) * drift * 0.5 * dt;
+      if (Math.abs(m.x - centre.x) > 16 || Math.abs(m.z - centre.z) > 16) {
+        m.x = centre.x + (Math.random() - 0.5) * 30;
+        m.z = centre.z + (Math.random() - 0.5) * 30;
+        m.y = heightAt(m.x, m.z) + 0.4 + Math.random() * 3.5;
+      }
+      glows.push({ pos: m, size: 0.07, color: dawn > 0.5 ? 0xffe0c0 : 0xc8d4ff, alpha: 0.35 + 0.25 * Math.sin(this.clock * 2 + i) });
+    }
+  }
+
+  /** Lower the draw detail when frames run slow; raise it again once they recover. */
+  private adaptQuality(delta: number): void {
+    this.frameAvg += (delta - this.frameAvg) * 0.05;
+    if (this.frameAvg > 40) {
+      this.slowTime += delta / 1000;
+      this.fastTime = 0;
+      if (this.slowTime > 2 && qualityLevel() > 0) {
+        setQualityLevel(qualityLevel() - 1);
+        this.slowTime = 0;
+      }
+    } else if (this.frameAvg < 22) {
+      this.fastTime += delta / 1000;
+      this.slowTime = 0;
+      if (this.fastTime > 6 && qualityLevel() < 2) {
+        setQualityLevel(qualityLevel() + 1);
+        this.fastTime = 0;
+      }
+    } else {
+      this.slowTime = 0;
+      this.fastTime = 0;
+    }
+  }
+
   private onEnd(won: boolean): void {
     this.audio.fanfare(won);
+    if (won) this.burst(v3(DOOR.x, DOOR.y + 3, DOOR.z + 1), 60, 0xffd28a, 5, 1.8, 3.5);
+    else this.burst(this.run.lanternPos(), 20, 0x8a8070, 1, 1.4, 0.8, -0.4);
     platform.gameOver(this.run.score);
     this.endTimer = 1.4;
     this.hud.message(won ? 'The greenhouse lights up!' : this.run.reason === 'dawn' ? 'The sun is rising...' : 'The lantern goes out', 2);
@@ -92,6 +225,7 @@ export class PlayScene extends Phaser.Scene {
   update(_t: number, delta: number): void {
     const dt = Math.min(delta / 1000, 0.05);
     this.clock += dt;
+    this.adaptQuality(delta);
     const run = this.run;
     const input = this.controls.read(dt);
     run.hoodKey = this.controls.touchSeen ? 'Hood' : 'Space';
@@ -130,7 +264,7 @@ export class PlayScene extends Phaser.Scene {
     const dist = 7.2;
     const target = v3(fox.pos.x + fx * 1.4, fox.pos.y + 1.6, fox.pos.z + fz * 1.4);
     this.shake = Math.max(0, this.shake - dt);
-    const jitter = this.shake * 0.5;
+    const jitter = reducedMotion() ? 0 : this.shake * 0.5;
     const camPos = v3(
       target.x - fx * cp * dist + (Math.random() - 0.5) * jitter,
       target.y + sp * dist + (Math.random() - 0.5) * jitter,
@@ -138,7 +272,7 @@ export class PlayScene extends Phaser.Scene {
     );
     this.cam.set(camPos, run.yaw, run.pitch, VIEW_W, VIEW_H, FOV_Y);
 
-    const dynamic: Face[] = foxFaces(fox.pos, fox.heading, fox.walk, fox.speed, run.ended && !run.won ? 0 : 1, run.flash > 0 && Math.floor(this.clock * 20) % 2 === 0);
+    const dynamic: Face[] = foxFaces(fox.pos, fox.heading, fox.walk, fox.speed, run.ended && !run.won ? 0 : 1, run.flash > 0 && (reducedMotion() ? run.flash > 0.3 : Math.floor(this.clock * 20) % 2 === 0));
     for (const o of run.owls) dynamic.push(...owlFaces(o.pos, o.heading, o.flap, o.state === 'dive'));
     for (const b of run.bats) {
       if (Math.abs(b.pos.z - fox.pos.z) < 60) dynamic.push(...batFaces(b.pos, b.heading, b.flap, b.state === 'chase'));
@@ -198,6 +332,32 @@ export class PlayScene extends Phaser.Scene {
     glows.push({ pos: v3(DOOR.x, DOOR.y + 2.4, DOOR.z + 5), size: goalReady ? 8 : 4, color: goalReady ? 0xffd28a : 0x9fd8ff, alpha: goalReady ? 0.75 : 0.35 });
     glows.push({ pos: v3(DOOR.x, DOOR.y + 9, DOOR.z + 5), size: 2.5, color: 0xffd28a, alpha: 0.25 + 0.1 * Math.sin(this.clock * 2) });
 
+    // footsteps on the grass, a puff of dust at each sprinting stride
+    const stride = Math.floor(fox.walk / Math.PI);
+    if (stride !== this.lastStep) {
+      this.lastStep = stride;
+      if (fox.speed > 1 && !run.ended) {
+        this.audio.step(fox.sprinting);
+        if (fox.sprinting) this.burst(v3(fox.pos.x, fox.pos.y + 0.1, fox.pos.z), 3, 0x8a7a66, 0.8, 0.5, 0.4, 0.5);
+      }
+    }
+    this.stepParticles(dt, glows);
+    this.stepMotes(dt, fox.pos, glows, run.dawn);
+
+    // contact shadows under everything alive; an owl's shadow tightens as it comes down
+    const blobs: Blob[] = [{ pos: v3(fox.pos.x, fox.pos.y + 0.03, fox.pos.z), radius: 0.75, alpha: 0.75 }];
+    for (const o of run.owls) {
+      const gy = heightAt(o.pos.x, o.pos.z);
+      const h = Math.max(0, o.pos.y - gy);
+      if (h > 26) continue;
+      blobs.push({ pos: v3(o.pos.x, gy + 0.04, o.pos.z), radius: 0.6 + h * 0.05, alpha: clamp(0.85 - h * 0.03, 0.15, 0.8) });
+    }
+    for (const b of run.bats) {
+      if (Math.abs(b.pos.z - fox.pos.z) > 40) continue;
+      const gy = heightAt(b.pos.x, b.pos.z);
+      blobs.push({ pos: v3(b.pos.x, gy + 0.04, b.pos.z), radius: 0.35, alpha: clamp(0.6 - (b.pos.y - gy) * 0.06, 0.1, 0.5) });
+    }
+
     const rings: Ring[] = [];
     for (const o of run.owls) {
       if (o.state !== 'dive') continue;
@@ -216,6 +376,7 @@ export class PlayScene extends Phaser.Scene {
       dynamic,
       glows,
       rings,
+      blobs,
     });
     this.hud.update(run, dt);
     this.controls.draw(fox.stamina, run.hoodMeter, run.hooded);

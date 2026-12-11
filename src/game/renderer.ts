@@ -5,6 +5,7 @@ import Phaser from 'phaser';
 import { MOON_DIR, PALETTE, SKY, VIEW_H, VIEW_W } from './config';
 import { Camera, clamp, clipNear, dot, mixRGB, sub, toHex, v3, type RGB, type V3 } from './math3d';
 import type { Face } from './meshes';
+import { qualityLevel, reducedMotion } from './settings';
 import { TERRACES, type World } from './world';
 
 export interface Light {
@@ -27,6 +28,13 @@ export interface Ring {
   alpha: number;
 }
 
+/** A soft contact shadow on the ground under something alive. */
+export interface Blob {
+  pos: V3;
+  radius: number;
+  alpha: number;
+}
+
 export interface Frame {
   cam: Camera;
   dawn: number;
@@ -35,6 +43,7 @@ export interface Frame {
   dynamic: Face[];
   glows: Glow[];
   rings: Ring[];
+  blobs: Blob[];
 }
 
 interface Item {
@@ -45,7 +54,12 @@ interface Item {
   alpha: number;
 }
 
-const VIEW_DIST = 78;
+/** Draw distance per quality level (see settings.qualityLevel). */
+const VIEW_DISTS = [54, 66, 78];
+let VIEW_DIST = 78;
+/** Mist banks drawn per quality level. */
+const MIST_SHOWN = [6, 11, 16];
+const POOL_STEPS = [6, 9, 12];
 const GLOW_POOL = 150;
 const MIST_COUNT = 16;
 
@@ -141,7 +155,10 @@ export class Renderer {
     }
   }
 
+  private meteor = { t: -1, wait: 9, az: 0, el: 0.6, dir: 1 };
+
   render(f: Frame): void {
+    VIEW_DIST = VIEW_DISTS[qualityLevel()];
     this.drawSky(f);
     this.drawGround(f);
     this.drawPool(f);
@@ -182,6 +199,51 @@ export class Renderer {
         const tw = 0.55 + 0.45 * Math.sin(f.time * 1.7 + s.twinkle);
         g.fillStyle(0xe8eeff, starAlpha * tw);
         g.fillRect(x, y, s.size, s.size);
+      }
+    }
+    // dawn: a warm glow swells on the horizon opposite the moon, and the sun's rim shows at the end
+    if (f.dawn > 0.2) {
+      const sunDir = v3(-MOON_DIR.x, 0.02 + Math.max(0, f.dawn - 0.85) * 0.25, -MOON_DIR.z);
+      const sd = cam.dirToCam(sunDir);
+      if (sd.z > 0.05) {
+        const sx = cam.screenX(sd);
+        const sy = cam.screenY(sd);
+        const k = clamp((f.dawn - 0.2) / 0.8, 0, 1);
+        for (let i = 5; i >= 1; i--) {
+          g.fillStyle(0xffb070, 0.05 * k);
+          g.fillCircle(sx, sy, 40 + i * 42 * (0.6 + k));
+        }
+        if (f.dawn > 0.85) {
+          g.fillStyle(0xfff0c8, clamp((f.dawn - 0.85) * 8, 0, 1));
+          g.fillCircle(sx, sy, 22);
+        }
+      }
+    }
+    // now and then a shooting star crosses the night sky (not with reduced motion)
+    const mt = this.meteor;
+    if (mt.t < 0) {
+      mt.wait -= 1 / 60;
+      if (mt.wait <= 0 && starAlpha > 0.5 && !reducedMotion()) {
+        mt.t = 0;
+        mt.az = cam.yaw + (Math.random() - 0.5) * 1.2;
+        mt.el = 0.35 + Math.random() * 0.4;
+        mt.dir = Math.random() < 0.5 ? -1 : 1;
+      }
+    } else {
+      mt.t += 1 / 60;
+      const e = mt.t / 0.7;
+      if (e >= 1) {
+        mt.t = -1;
+        mt.wait = 10 + Math.random() * 14;
+      } else {
+        const head = this.skyDir(mt.az + mt.dir * e * 0.5, mt.el - e * 0.12);
+        const tail = this.skyDir(mt.az + mt.dir * (e * 0.5 - 0.12), mt.el - e * 0.12 + 0.03);
+        const a = cam.dirToCam(head);
+        const b = cam.dirToCam(tail);
+        if (a.z > 0.05 && b.z > 0.05) {
+          g.lineStyle(2, 0xf0f4ff, starAlpha * Math.sin(e * Math.PI));
+          g.lineBetween(cam.screenX(b), cam.screenY(b), cam.screenX(a), cam.screenY(a));
+        }
       }
     }
     // the moon
@@ -236,10 +298,14 @@ export class Renderer {
     }
   }
 
+  private skyDir(az: number, el: number): V3 {
+    return v3(Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az));
+  }
+
   /** Light a point: moonlight from above, warm lantern falloff, fog by depth. */
-  private shade(color: RGB, n: V3, c: V3, depth: number, f: Frame, lanternScale = 1): number {
+  private shade(color: RGB, n: V3, c: V3, depth: number, f: Frame, lanternScale = 1, grain = 1): number {
     const amb = mixRGB(SKY.nightAmbient, SKY.dawnAmbient, f.dawn);
-    const moon = 0.42 + Math.max(0, dot(n, MOON_DIR)) * 0.55;
+    const moon = (0.42 + Math.max(0, dot(n, MOON_DIR)) * 0.55) * grain;
     let r = color.r * amb.r * moon;
     let g = color.g * amb.g * moon;
     let b = color.b * amb.b * moon;
@@ -332,7 +398,7 @@ export class Renderer {
         const ys: number[] = [];
         const depth = this.project([v3(tile.x0, t.y, tile.z0), v3(tile.x1, t.y, tile.z0), v3(tile.x1, t.y, tile.z1), v3(tile.x0, t.y, tile.z1)], cam, xs, ys);
         if (depth < 0) continue;
-        this.fill(g, xs, ys, this.shade(tile.color, up, v3(cx, t.y, cz), depth, f, 0.3), 1);
+        this.fill(g, xs, ys, this.shade(tile.color, up, v3(cx, t.y, cz), depth, f, 0.3, grainAt(cx, t.y, cz)), 1);
       }
       for (const s of this.world.shadows) {
         if (s.terrace !== t.index) continue;
@@ -346,6 +412,12 @@ export class Renderer {
         this.fill(g, xs, ys, shadowColor, shadowAlpha * fade);
       }
     }
+    // contact shadows: soft dark pools under the fox, owls and bats, two rings for a soft edge
+    for (const b of f.blobs) {
+      if (!this.inRange(cam, b.pos.x, b.pos.z, b.radius)) continue;
+      this.ring(g, cam, b.pos, b.radius, 0x02030a, b.alpha * 0.5, 14);
+      this.ring(g, cam, b.pos, b.radius * 0.62, 0x02030a, b.alpha * 0.6, 12);
+    }
   }
 
   private drawPool(f: Frame): void {
@@ -354,7 +426,7 @@ export class Renderer {
     g.clear();
     if (f.light) {
       const L = f.light;
-      const steps = 12;
+      const steps = POOL_STEPS[qualityLevel()];
       const base = L.pos.y - 1.1;
       const warm = toHex(mixRGB(SKY.lantern, PALETTE.flame, 0.3));
       for (let s = steps; s >= 1; s--) {
@@ -382,7 +454,8 @@ export class Renderer {
     const cam = f.cam;
     g.clear();
     const items: Item[] = [];
-    const consider = (face: Face) => {
+    const windAmp = reducedMotion() ? 0.03 : 0.11 + 0.05 * Math.sin(f.time * 0.21);
+    const consider = (face: Face, still: boolean) => {
       const toCam = sub(cam.pos, face.c);
       let n = face.n;
       if (dot(n, toCam) <= 0) {
@@ -391,16 +464,24 @@ export class Renderer {
       }
       const xs: number[] = [];
       const ys: number[] = [];
-      const depth = this.project(face.v, cam, xs, ys);
+      let verts = face.v;
+      if (face.sway !== undefined && windAmp > 0) {
+        // wind: gusts roll up the hill, so neighbouring trees lean a moment apart
+        const ph = f.time * 1.3 + face.sway;
+        const dx = (Math.sin(ph) + 0.4 * Math.sin(ph * 2.3 + 1)) * windAmp;
+        const dz = Math.cos(ph * 0.8) * windAmp * 0.5;
+        verts = face.v.map((p) => v3(p.x + dx, p.y, p.z + dz));
+      }
+      const depth = this.project(verts, cam, xs, ys);
       if (depth < 0) return;
-      const color = face.emissive ? toHex(face.color) : this.shade(face.color, n, face.c, depth, f);
+      const color = face.emissive ? toHex(face.color) : this.shade(face.color, n, face.c, depth, f, 1, still ? grainAt(face.c.x, face.c.y, face.c.z) : 1);
       items.push({ depth, xs, ys, color, alpha: face.alpha });
     };
     for (const p of this.world.props) {
       if (!this.inRange(cam, p.center.x, p.center.z, p.radius)) continue;
-      for (const face of p.faces) consider(face);
+      for (const face of p.faces) consider(face, true);
     }
-    for (const face of f.dynamic) consider(face);
+    for (const face of f.dynamic) consider(face, false);
     items.sort((a, b) => b.depth - a.depth);
     for (const it of items) this.fill(g, it.xs, it.ys, it.color, it.alpha);
   }
@@ -427,9 +508,14 @@ export class Renderer {
     const cam = f.cam;
     this.placeMist(false, cam.pos);
     const tint = toHex(mixRGB(rgbMist(), SKY.dawnHorizon, f.dawn * 0.6));
+    const shown = MIST_SHOWN[qualityLevel()];
     for (let i = 0; i < this.mists.length; i++) {
       const m = this.mists[i];
       const img = this.mistImages[i];
+      if (i >= shown) {
+        img.setVisible(false);
+        continue;
+      }
       m.pos.x += Math.sin(f.time * 0.1 + i) * 0.01 + m.drift * 0.004;
       const y = groundY(m.pos.z) + 0.6;
       const c = cam.toCam(v3(m.pos.x, y, m.pos.z));
@@ -457,6 +543,15 @@ export class Renderer {
     for (const i of this.glowImages) i.destroy();
     for (const i of this.mistImages) i.destroy();
   }
+}
+
+/**
+ * Surface grain: a fixed, position-hashed brightness for each static face, so bark, leaves,
+ * stones and turf read as mottled material rather than flat colour.
+ */
+function grainAt(x: number, y: number, z: number): number {
+  const h = Math.sin(x * 12.9898 + y * 4.1414 + z * 78.233) * 43758.5453;
+  return 0.86 + (h - Math.floor(h)) * 0.28;
 }
 
 function rgbMist(): RGB {

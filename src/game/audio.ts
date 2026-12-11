@@ -303,4 +303,44 @@ export class OrchardAudio {
     [392, 493.9, 587.3, 784].forEach((f, i) => this.tone('sine', f, f, now + i * 0.09, 0.09, 0.01, 1.1));
     this.tone('triangle', 110, 55, now + 0.35, 0.18, 0.01, 0.5);
   }
+
+  /** A paw on grass: a short, soft brush of filtered noise. Sprinting steps are crisper. */
+  step(sprint: boolean): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.master || !this.noise || !this.ready) return;
+    const now = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noise;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = (sprint ? 2400 : 1500) + Math.random() * 600;
+    bp.Q.value = 0.9;
+    const g = this.env(now, sprint ? 0.05 : 0.03, 0.004, sprint ? 0.07 : 0.1);
+    if (!g) return;
+    src.connect(bp);
+    bp.connect(g);
+    g.connect(this.master);
+    src.start(now, Math.random() * 1.5);
+    src.stop(now + 0.2);
+  }
+
+  /** Wings beat past: a low swell of noise sweeping down, for an owl that pulls up or strikes. */
+  whoosh(): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.master || !this.noise || !this.ready) return;
+    const now = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noise;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(1800, now);
+    lp.frequency.exponentialRampToValueAtTime(260, now + 0.5);
+    const g = this.env(now, 0.12, 0.08, 0.45);
+    if (!g) return;
+    src.connect(lp);
+    lp.connect(g);
+    g.connect(this.master);
+    src.start(now, Math.random());
+    src.stop(now + 0.65);
+  }
 }

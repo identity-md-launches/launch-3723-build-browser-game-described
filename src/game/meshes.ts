@@ -12,6 +12,8 @@ export interface Face {
   emissive: boolean;
   /** Drawn from both sides (wings, ears). */
   twoSided: boolean;
+  /** Canopy and apples: the wind sways the face; the value is the tree's phase. Undefined is still. */
+  sway?: number;
 }
 
 function centroid(v: V3[]): V3 {

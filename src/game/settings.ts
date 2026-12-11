@@ -86,3 +86,25 @@ export function difficultyIndex(): number {
 export function setDifficulty(index: number): void {
   current = ((index % DIFFICULTIES.length) + DIFFICULTIES.length) % DIFFICULTIES.length;
 }
+
+// Comfort and quality, kept for the session (nothing is stored).
+let reduced = false;
+/** Reduced motion: no camera shake, no flicker, fewer particles, gentler sky. */
+export function reducedMotion(): boolean {
+  return reduced;
+}
+export function setReducedMotion(on: boolean): void {
+  reduced = on;
+}
+
+/**
+ * Draw detail: 2 is full, 1 trims distance and particles, 0 is the lightest.
+ * The play scene lowers it by itself when frames run slow and raises it again when they recover.
+ */
+let quality = 2;
+export function qualityLevel(): number {
+  return quality;
+}
+export function setQualityLevel(level: number): void {
+  quality = Math.max(0, Math.min(2, Math.round(level)));
+}

@@ -12,15 +12,37 @@ It projects low-poly faces with a perspective camera, clips them at the near pla
 to front and fills them through Phaser Graphics. The scene is drawn in six layers:
 
 1. Sky: a gradient from zenith to horizon, stars, the moon with a soft halo, and a ring of far hills.
-2. Ground: 3 m terrace tiles, then each terrace's moon shadows as dark polygons laid over it.
-3. Lantern pool: twelve additive rings on the ground under the lantern.
+   Every 10 to 24 s a shooting star crosses the night sky (never with reduced motion). From a fifth
+   of the way to dawn a warm glow swells on the horizon opposite the moon. In the last 15 % of the
+   night the sun's rim shows there.
+2. Ground: 3 m terrace tiles, then each terrace's moon shadows as dark polygons laid over it, then
+   soft two-ring contact shadows under the fox, every owl and every nearby bat. An owl's shadow
+   tightens and darkens as it comes down, so a dive can be read from the ground.
+3. Lantern pool: additive rings on the ground under the lantern (12, 9 or 6 by quality level).
 4. Solids: trees, apples, walls, ramps, ramp lamp posts and gates, the water tower, the greenhouse,
-   the fox, the owls and the bats, depth-sorted.
+   the fox, the owls and the bats, depth-sorted. Every tree crown, with its apples, sways as one in
+   the wind. Each tree has its own phase, and gusts swell and fade over about 30 s.
 5. Glows: additive sprites (a pool of 150) for fireflies, golden fireflies (larger, gold `0xffd040`,
    with a marker glow above them), the lantern, owl and bat eyes (bats glow red while they chase), stolen
    fireflies, ramp lamps (dim grey, pulsing amber when you can afford them, warm gold when lit),
    sparks flying to a lamp, and the greenhouse beacon.
-6. Mist: sixteen low, slow puffs near the ground.
+   The same pool carries particles (`PlayScene.burst`): green sparks on a catch, gold on a golden
+   catch, amber on a bat theft, a warm burst at a lamp, feathers and red embers on an owl strike,
+   a grey wisp when the hood shuts, a gold fountain from the greenhouse on a win, and dust at each
+   sprinting stride. Pale motes of pollen (12 to 32) drift in the air around the fox.
+6. Mist: low, slow puffs near the ground (16, 11 or 6 by quality level).
+
+Materials (`grainAt` in `renderer.ts`): each static face, tile, leaf facet, stone and plank gets a
+fixed brightness from 0.86 to 1.14, hashed from its position. Turf, bark and walls read as mottled
+material, not flat colour. Moving actors keep flat colours, so they stand out from the world.
+
+Quality (`settings.qualityLevel`, 0 to 2): the play scene averages the frame time. After 2 s above
+40 ms it drops a level, and after 6 s below 22 ms it climbs back. The levels set the draw distance
+(54, 66 or 78 m), the mist, the pool rings, the motes and the particle cap (70, 120 or 180).
+
+Reduced motion (`settings.reducedMotion`, the pause menu or M): no camera shake, no strike flicker
+(the fox shows one steady pale flash), no shooting stars, wind sway cut to about a quarter, slower
+motes and half the particles.
 
 Ground rings: owl dive targets (red, pulsing), and pulses that expand and fade over 0.9 s: catch
 (green), golden catch (gold), bat theft (amber), owl strike (red), lamp lit (warm gold, 6 m).
@@ -99,7 +121,8 @@ sharp when the canvas is scaled. No all-caps text, no letter-spacing changes, an
 - **Screens**:
   - Title: the name, a one-line description, the difficulty segments with a one-line summary,
     Play and the control hints.
-  - Pause: an overlay on the frozen run with the difficulty, Resume, Restart run and Title screen.
+  - Pause: a 0.9-alpha overlay on the frozen run with the difficulty, Resume, Restart run, Title
+    screen and a "Reduce motion: On / Off" toggle (also the M key), with a one-line note on what it changes.
   - End screen: a win or lose headline with the difficulty, the score, stats (fireflies, terrace,
     lamps, strikes, bat thefts, golden fireflies), a tip that fits how the run ended, Play again
     and Change difficulty. The title and end screens
@@ -108,7 +131,8 @@ sharp when the canvas is scaled. No all-caps text, no letter-spacing changes, an
 ## Spacing and layout
 
 Panels sit 24 px from the canvas edges, with 16 px corner radius and 14 to 16 px padding. Buttons
-are 340 px wide, stacked 96 px apart in the pause menu. The title screen keeps its type in the
+are 340 px wide on the title and end screens and 420 px in the pause menu, so "Reduce motion: Off"
+fits with room to spare. Pause buttons are stacked 96 px apart, from y 520 to 808. The title screen keeps its type in the
 top 330 px and its controls in the bottom 460 px: the segments at y 656, their summary at 718,
 Play at 810, and hints from 890 to 1022. The middle is left for the fox and its lantern.
 
@@ -118,4 +142,7 @@ The canvas keeps its 2:3 portrait shape and scales to fit. At 390 x 844 it fills
 adds bars above and below. At 1440 x 900 it fills the height with side bars, as the platform's
 `Scale.FIT` does. At 390 wide the 24 px small size shows at about 13 CSS px and the 76 px button at
 about 41 CSS px. The Play button, title and one-line description are all on the first screen at 320,
-390 and 1440 wide. Touch, mouse and keyboard all work at every size.
+390 and 1440 wide. Touch, mouse and keyboard all work at every size. At 844 x 390 (a phone on its side) the canvas
+fills the height at a scale of 0.36, with bars at the sides. The HUD panels, the Hood and Sprint
+buttons and the pause button all stay inside the canvas, so nothing is cut off at 1280 x 720,
+390 x 844 or 844 x 390. This was checked in screenshots for this stage.
